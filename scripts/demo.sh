@@ -11,7 +11,7 @@
 #   5. Upgrade the vault to the honest next version. Refused until both
 #      verifiers have reproduced it, then accepted, deposits intact.
 #
-# Needs: cargo, stellar (CLI 30.x), docker, git, curl. Takes about ten
+# Needs: cargo, stellar (CLI 30.x), docker, git, curl. Takes eight to ten
 # minutes, most of it compiling inside the container. Keys are generated into
 # a temporary directory of their own; your Stellar identities are not touched.
 #
@@ -60,14 +60,20 @@ refused() {
 }
 
 # A verification that must end the given way: 0 reproduced, 1 mismatch.
+# The container's build log goes to a file; the tool's own lines are shown.
+RUNS=0
 verify_expecting() {
   local want="$1" got=0; shift
-  stellar countersign verify "$@" >"$WORK/last-verify.json" || got=$?
-  [ "$got" -eq "$want" ] || { cat "$WORK/last-verify.json"; fail "verify ended with $got, expected $want"; }
+  RUNS=$((RUNS + 1))
+  local out="$WORK/verify-$RUNS"
+  stellar countersign verify "$@" >"$out.json" 2>"$out.log" || got=$?
+  grep -E '^(wasm |recipe |REPRODUCED|MISMATCH|recorded|error)' "$out.log" | sed 's/^/   /'
+  [ "$got" -eq "$want" ] || { tail -30 "$out.log" >&2; fail "verify ended with $got, expected $want (see $out.log)"; }
 }
 
 step "0. Build the tool and put it on the PATH as a Stellar CLI plugin"
-cargo install --quiet --locked --path cli --root "$WORK/tool"
+cargo install --quiet --locked --path cli --root "$WORK/tool" 2>"$WORK/tool.log" \
+  || { tail -30 "$WORK/tool.log" >&2; fail "could not build the tool"; }
 export PATH="$WORK/tool/bin:$PATH"
 stellar countersign --version
 
@@ -181,6 +187,10 @@ cat <<EOF
      stellar contract invoke --id $REGISTRY --source-account $VA --network $STELLAR_NETWORK -- \\
        tally_contract --contract $VAULT --verifiers '["$VA","$VB"]'
 
-   Transactions sent by this run: grep -o 'tx/[0-9a-f]*' $LOG
-   Work directory (source archive, built wasm files, logs, throwaway keys): $WORK
+   The accepted upgrade: $(grep -o 'tx/[0-9a-f]\{64\}' "$LOG" | tail -1)
+   The statements the verifiers recorded, in order:
+$(grep -h -o '"attest": "[0-9a-f]\{64\}"' "$WORK"/verify-*.json | sed 's/^/     /')
+
+   Work directory (source archive, built wasm files, logs, throwaway testnet keys): $WORK
+   It is about 400 MB; delete it when you are done.
 EOF
