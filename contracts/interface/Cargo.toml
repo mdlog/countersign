@@ -1,0 +1,13 @@
+[package]
+name = "countersign-interface"
+description = "Types and client for the Countersign registry contract."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }

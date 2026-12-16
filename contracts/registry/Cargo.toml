@@ -1,0 +1,21 @@
+[package]
+name = "countersign-registry"
+description = "On-chain record of who reproduced which contract wasm from which source."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+countersign-interface = { workspace = true }
+sep58 = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+proptest = "1"
+sha2 = "0.10"
