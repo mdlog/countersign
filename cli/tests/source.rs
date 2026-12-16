@@ -1,6 +1,5 @@
 use countersign::image;
 use countersign::source::{self, SourceError};
-use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -353,24 +352,6 @@ fn links_cannot_be_chained_to_write_outside_the_archive() {
     assert!(!case.dir.path().join("escape").exists());
 }
 
-/// With cargo's own bookkeeping in the archive, cargo would skip compiling
-/// and reuse whatever compiled code came with it, whatever the source says.
-#[test]
-fn an_archive_that_carries_a_build_cache_is_refused() {
-    let case = Case::new();
-    let cached = "a/target/wasm32v1-none/release/.fingerprint/vault-0123456789abcdef/lib-vault";
-    assert_eq!(
-        case.unpack(
-            "src.tar",
-            &[
-                Entry::File("a/src/lib.rs", b"//"),
-                Entry::File(cached, b"1")
-            ]
-        ),
-        Err(SourceError::BuildCache(cached.to_string()))
-    );
-}
-
 #[test]
 fn an_archive_that_unpacks_to_more_than_the_limit_is_refused() {
     let case = Case::new();
@@ -458,21 +439,6 @@ fn a_wasm_the_build_overwrote_with_different_bytes_counts_as_produced() {
     assert_eq!(
         names(&source::produced(&before, &after)),
         ["out/vault.wasm"]
-    );
-}
-
-#[test]
-fn intermediate_files_under_deps_are_not_the_builds_product() {
-    let before = BTreeMap::new();
-    let dir = tree(&[
-        ("target/wasm32v1-none/release/deps/vault.wasm", b"1"),
-        ("target/wasm32v1-none/release/vault.wasm", b"2"),
-    ]);
-    let after = source::wasm_files(dir.path()).unwrap();
-
-    assert_eq!(
-        names(&source::produced(&before, &after)),
-        ["target/wasm32v1-none/release/vault.wasm"]
     );
 }
 

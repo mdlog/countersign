@@ -436,6 +436,34 @@ fn run_build(
 
     say(&format!("building in {}", recipe.bldimg()));
     let toolchain = toolchain(container, recipe.bldimg());
+
+    // A build that finds its output or bookkeeping directory already there
+    // reuses what is in it instead of compiling. So ask the image's cargo
+    // where this build writes, and refuse if that came with the archive.
+    let asked = Command::new(&container.docker)
+        .args(replay::metadata_arguments(
+            recipe,
+            &top,
+            toolchain.as_deref(),
+        ))
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot run `{}`: {e}", container.docker))?;
+    if !asked.status.success() {
+        return Err(format!(
+            "cargo in the build image cannot read this source:\n{}",
+            String::from_utf8_lossy(&asked.stderr).trim()
+        ));
+    }
+    for directory in replay::cargo_directories(&String::from_utf8_lossy(&asked.stdout))? {
+        if fs::symlink_metadata(top.join(&directory)).is_ok() {
+            return Err(format!(
+                "the source archive already contains the directory the build writes to ({}), so a build from it would not be a build from source",
+                if directory.as_os_str().is_empty() { Path::new(".") } else { &directory }.display()
+            ));
+        }
+    }
+
     let arguments = replay::docker_arguments(
         recipe,
         &top,
@@ -456,15 +484,18 @@ fn run_build(
         ));
     }
 
+    // Of the wasm files the build wrote, the results are the ones the
+    // Stellar CLI finished; cargo's own copies are not.
     let after = source::wasm_files(&top).map_err(|e| e.to_string())?;
-    Ok(source::produced(&before, &after)
-        .into_iter()
-        .map(|(path, hash)| Product {
-            file: top.join(&path),
-            path,
-            hash,
-        })
-        .collect())
+    let mut products = Vec::new();
+    for (path, hash) in source::produced(&before, &after) {
+        let file = top.join(&path);
+        let bytes = fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        if meta::entries(&bytes).is_ok_and(|entries| replay::written_by_the_cli(&entries)) {
+            products.push(Product { path, file, hash });
+        }
+    }
+    Ok(products)
 }
 
 /// Remove the working directory. A container that runs as root leaves files

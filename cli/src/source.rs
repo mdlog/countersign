@@ -18,9 +18,6 @@ pub const MAX_UNPACKED_BYTES: u64 = 1 << 30;
 /// The most entries an archive may hold.
 const MAX_ENTRIES: usize = 200_000;
 
-/// The directory cargo keeps its record of what is already compiled in.
-const BUILD_CACHE: &str = ".fingerprint";
-
 #[derive(Debug, Eq, PartialEq)]
 pub enum SourceError {
     Io(String),
@@ -40,8 +37,6 @@ pub enum SourceError {
     UnsafeLink(String),
     /// An entry is neither a file, a directory nor a symbolic link.
     UnsupportedEntry(String),
-    /// The archive carries cargo's record of what is already compiled.
-    BuildCache(String),
     /// The archive unpacks to more than the limit.
     TooLarge,
 }
@@ -70,10 +65,6 @@ impl fmt::Display for SourceError {
             SourceError::UnsupportedEntry(path) => write!(
                 f,
                 "the source archive has an entry that is not a file, a directory or a symbolic link: {path}"
-            ),
-            SourceError::BuildCache(path) => write!(
-                f,
-                "the source archive carries a build cache, so a build from it would not be a build from source: {path}"
             ),
             SourceError::TooLarge => write!(f, "the source archive unpacks to more than the limit"),
         }
@@ -202,9 +193,6 @@ pub fn unpack_within(archive: &Path, into: &Path, max_bytes: u64) -> Result<Path
         if parts.len() == 1 && kind != tar::EntryType::Directory {
             return Err(SourceError::NotOneDirectory);
         }
-        if parts.contains(&BUILD_CACHE) {
-            return Err(SourceError::BuildCache(shown));
-        }
         let destination = parts
             .iter()
             .fold(into.to_path_buf(), |path, part| path.join(part));
@@ -305,9 +293,8 @@ pub fn wasm_files(root: &Path) -> Result<BTreeMap<PathBuf, [u8; 32]>, SourceErro
     Ok(found)
 }
 
-/// The wasm files a build produced: those that are new, or whose bytes
-/// changed, between two listings. Cargo's intermediate copies under `deps`
-/// are left out.
+/// The wasm files a build wrote: those that are new, or whose bytes changed,
+/// between two listings.
 pub fn produced(
     before: &BTreeMap<PathBuf, [u8; 32]>,
     after: &BTreeMap<PathBuf, [u8; 32]>,
@@ -315,7 +302,6 @@ pub fn produced(
     after
         .iter()
         .filter(|(path, hash)| before.get(*path) != Some(*hash))
-        .filter(|(path, _)| !path.components().any(|part| part.as_os_str() == "deps"))
         .map(|(path, hash)| (path.clone(), *hash))
         .collect()
 }

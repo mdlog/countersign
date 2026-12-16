@@ -1,7 +1,7 @@
 //! Turning a recipe back into the command that was run.
 
 use crate::recipe::Recipe;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Where SEP-58 has the source mounted in the build image.
 const MOUNT: &str = "/source";
@@ -56,4 +56,84 @@ pub fn docker_arguments(
     arguments.push(recipe.bldimg().to_string());
     arguments.extend(build_arguments.iter().cloned());
     arguments
+}
+
+/// Whether a wasm with these metadata entries was finished by the Stellar
+/// CLI. Cargo leaves its own copy of each wasm under its build directory;
+/// only the copy the CLI finishes carries the CLI's version.
+pub fn written_by_the_cli(entries: &[(String, String)]) -> bool {
+    entries.iter().any(|(key, _)| key == "cliver")
+}
+
+/// The `--manifest-path` among the recipe's options, if it has one.
+pub fn manifest_path(recipe: &Recipe) -> Option<&str> {
+    recipe
+        .bldopt()
+        .iter()
+        .find_map(|option| option.strip_prefix("--manifest-path="))
+}
+
+/// The arguments for `docker` that ask the image's cargo where the recipe's
+/// build will write. Nothing from the source is compiled or run by this.
+pub fn metadata_arguments(
+    recipe: &Recipe,
+    source_dir: &Path,
+    toolchain: Option<&str>,
+) -> Vec<String> {
+    let mut arguments = vec![
+        "run".to_string(),
+        "--rm".to_string(),
+        "--volume".to_string(),
+        format!("{}:{MOUNT}", source_dir.display()),
+        "--workdir".to_string(),
+        MOUNT.to_string(),
+    ];
+    if let Some(toolchain) = toolchain {
+        arguments.push("--env".to_string());
+        arguments.push(format!("RUSTUP_TOOLCHAIN={toolchain}"));
+    }
+    arguments.extend(["--entrypoint", "cargo"].map(str::to_string));
+    arguments.push(recipe.bldimg().to_string());
+    arguments.extend(["metadata", "--format-version", "1", "--no-deps"].map(str::to_string));
+    if let Some(manifest) = manifest_path(recipe) {
+        arguments.push(format!("--manifest-path={manifest}"));
+    }
+    arguments
+}
+
+/// From cargo's answer: the directories the build writes its results and its
+/// bookkeeping to, relative to the source directory. A build that finds
+/// either already there would reuse what is in it instead of compiling, so
+/// neither may come with the archive. Directories outside the source are left
+/// out: nothing in the archive can be there.
+pub fn cargo_directories(metadata: &str) -> Result<Vec<PathBuf>, String> {
+    let answer: serde_json::Value =
+        serde_json::from_str(metadata).map_err(|e| format!("cargo's answer is not JSON: {e}"))?;
+    let target = answer["target_directory"]
+        .as_str()
+        .ok_or("cargo's answer does not say where it builds")?;
+    // Older cargo keeps everything in the one directory.
+    let build = answer["build_directory"].as_str().unwrap_or(target);
+
+    let mut directories = Vec::new();
+    for directory in [target, build] {
+        let Some(inside) = directory.strip_prefix(MOUNT) else {
+            continue;
+        };
+        if !inside.is_empty() && !inside.starts_with('/') {
+            continue;
+        }
+        let mut relative = PathBuf::new();
+        for part in inside.split('/') {
+            match part {
+                "" | "." => {}
+                ".." => return Err(format!("cargo reports an odd build directory: {directory}")),
+                part => relative.push(part),
+            }
+        }
+        if !directories.contains(&relative) {
+            directories.push(relative);
+        }
+    }
+    Ok(directories)
 }

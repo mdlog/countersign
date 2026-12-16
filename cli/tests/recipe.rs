@@ -421,3 +421,118 @@ fn an_image_without_rustup_is_run_without_a_toolchain_override() {
         ])
     );
 }
+
+// ------------------------------------------------- what the build wrote where
+
+/// Cargo leaves its own copy of the wasm somewhere under its build directory;
+/// where exactly changes between cargo versions. The copy the Stellar CLI
+/// finishes is the one that carries the CLI's version.
+#[test]
+fn a_wasm_the_stellar_cli_finished_is_told_from_one_cargo_left_behind() {
+    let finished = meta::entries(include_bytes!("../../fixtures/probe_meta.wasm")).unwrap();
+    assert!(replay::written_by_the_cli(&finished));
+
+    let left_behind = pairs(&[("rsver", "1.100.1"), ("rssdkver", "30.0.0#414dd7dd")]);
+    assert!(!replay::written_by_the_cli(&left_behind));
+    assert!(!replay::written_by_the_cli(&[]));
+}
+
+#[test]
+fn the_manifest_a_recipe_names_is_found_among_its_options() {
+    let named = recipe(
+        &[],
+        &["--locked", "--manifest-path=contracts/foo/Cargo.toml"],
+    );
+    assert_eq!(
+        replay::manifest_path(&named),
+        Some("contracts/foo/Cargo.toml")
+    );
+    assert_eq!(
+        replay::manifest_path(&recipe(&[], &["--locked", "--package=foo"])),
+        None
+    );
+}
+
+#[test]
+fn cargo_is_asked_where_it_builds_with_the_recipes_manifest() {
+    let r = recipe(
+        &[],
+        &["--locked", "--manifest-path=contracts/foo/Cargo.toml"],
+    );
+
+    let arguments = replay::metadata_arguments(
+        &r,
+        Path::new("/s"),
+        Some("1.100.1-x86_64-unknown-linux-gnu"),
+    );
+
+    assert_eq!(
+        arguments,
+        strings(&[
+            "run",
+            "--rm",
+            "--volume",
+            "/s:/source",
+            "--workdir",
+            "/source",
+            "--env",
+            "RUSTUP_TOOLCHAIN=1.100.1-x86_64-unknown-linux-gnu",
+            "--entrypoint",
+            "cargo",
+            IMAGE,
+            "metadata",
+            "--format-version",
+            "1",
+            "--no-deps",
+            "--manifest-path=contracts/foo/Cargo.toml",
+        ])
+    );
+}
+
+fn directories(json: &str) -> Result<Vec<String>, String> {
+    replay::cargo_directories(json).map(|dirs| {
+        dirs.iter()
+            .map(|dir| dir.to_string_lossy().into_owned())
+            .collect()
+    })
+}
+
+#[test]
+fn the_directories_cargo_builds_in_are_given_relative_to_the_source() {
+    let usual = r#"{"target_directory":"/source/target","build_directory":"/source/target","workspace_root":"/source"}"#;
+    assert_eq!(directories(usual), Ok(strings(&["target"])));
+
+    let split = r#"{"target_directory":"/source/out","build_directory":"/source/deep/cache"}"#;
+    assert_eq!(directories(split), Ok(strings(&["out", "deep/cache"])));
+
+    let older_cargo = r#"{"target_directory":"/source/contracts/foo/target"}"#;
+    assert_eq!(
+        directories(older_cargo),
+        Ok(strings(&["contracts/foo/target"]))
+    );
+}
+
+/// A directory outside the mount cannot have come with the archive.
+#[test]
+fn a_build_directory_outside_the_source_is_not_one_to_check() {
+    let outside = r#"{"target_directory":"/source/target","build_directory":"/tmp/elsewhere"}"#;
+    assert_eq!(directories(outside), Ok(strings(&["target"])));
+
+    let lookalike = r#"{"target_directory":"/sourcery/target"}"#;
+    assert_eq!(directories(lookalike), Ok(strings(&[])));
+}
+
+/// Building straight into the source directory: it exists, so it is refused
+/// like any other directory that came with the archive.
+#[test]
+fn the_source_directory_itself_counts_as_a_directory_to_check() {
+    let itself = r#"{"target_directory":"/source"}"#;
+    assert_eq!(directories(itself), Ok(strings(&[""])));
+}
+
+#[test]
+fn an_answer_from_cargo_that_cannot_be_read_is_an_error() {
+    assert!(directories("not json").is_err());
+    assert!(directories(r#"{"build_directory":"/source/target"}"#).is_err());
+    assert!(directories(r#"{"target_directory":"/source/a/../../etc"}"#).is_err());
+}
