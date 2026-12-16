@@ -76,12 +76,13 @@ pub struct Statement {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Tally {
     /// The recipe the counts are about, or `None` if no named verifier has
-    /// reproduced the wasm from any recipe.
+    /// said anything about this wasm.
     ///
-    /// When named verifiers reproduced the wasm from different recipes, this
-    /// is the recipe that comes closest to an unopposed quorum: one with no
-    /// objections is preferred, then the one with more confirmations, then
-    /// the smaller id.
+    /// When named verifiers spoke about different recipes, this is the recipe
+    /// that comes closest to an unopposed quorum: one with no objections is
+    /// preferred, then the one with more confirmations, then the smaller id.
+    /// A recipe that only drew objections is still reported when there is
+    /// nothing better, so that objections are never counted as silence.
     pub recipe_id: Option<BytesN<32>>,
     /// Named verifiers that reproduced the wasm from `recipe_id`.
     pub confirmations: u32,

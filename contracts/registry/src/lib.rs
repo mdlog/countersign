@@ -173,22 +173,19 @@ fn count(env: &Env, wasm_hash: &BytesN<32>, verifiers: &Vec<Address>) -> Result<
     }
     let said = &said[..named];
 
-    // Every recipe that at least one named verifier reproduced the wasm from
-    // is a candidate. Report the one closest to an unopposed quorum.
+    // Every recipe a named verifier has spoken about is a candidate, whether
+    // they reproduced the wasm from it or not. Report the one closest to an
+    // unopposed quorum.
     let mut best: Option<(BytesN<32>, u32, u32)> = None;
     for (index, statement) in said.iter().enumerate() {
-        let Some(Statement {
-            recipe_id,
-            outcome: Outcome::Reproduced,
-            ..
-        }) = statement
-        else {
+        let Some(Statement { recipe_id, .. }) = statement else {
             continue;
         };
-        let reproduced_from = |other: &Statement| {
-            other.outcome == Outcome::Reproduced && other.recipe_id == *recipe_id
-        };
-        if said[..index].iter().flatten().any(reproduced_from) {
+        if said[..index]
+            .iter()
+            .flatten()
+            .any(|earlier| earlier.recipe_id == *recipe_id)
+        {
             continue; // this recipe has been counted already
         }
 

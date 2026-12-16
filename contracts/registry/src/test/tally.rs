@@ -168,13 +168,29 @@ fn a_mismatch_on_some_other_recipe_is_silence_about_this_one() {
     assert_eq!(s.tally(&[0, 1]), counts(Some(&s.recipes[0]), 1, 0, 1));
 }
 
+/// Verifiers that rebuilt the wasm and all got something else have not been
+/// silent. This is the case a reader most needs to see.
 #[test]
-fn mismatches_alone_name_no_recipe() {
-    let s = Scene::new(2, 1);
+fn when_nobody_reproduced_the_wasm_the_objections_are_still_reported() {
+    let s = Scene::new(3, 1);
     s.mismatch(0, 0);
     s.mismatch(1, 0);
 
-    assert_eq!(s.tally(&[0, 1]), counts(None, 0, 0, 2));
+    assert_eq!(s.tally(&[0, 1, 2]), counts(Some(&s.recipes[0]), 0, 2, 1));
+}
+
+#[test]
+fn a_recipe_someone_reproduced_is_reported_ahead_of_one_that_only_drew_objections() {
+    let s = Scene::new(3, 2);
+    let [first, second] = [s.recipes_by_id()[0], s.recipes_by_id()[1]];
+    s.mismatch(0, first);
+    s.reproduced(1, second);
+    s.mismatch(2, second);
+
+    assert_eq!(
+        s.tally(&[0, 1, 2]),
+        counts(Some(&s.recipes[second]), 1, 1, 1)
+    );
 }
 
 #[test]
@@ -281,7 +297,7 @@ fn expected(s: &Scene, said: &[Said], named: &[usize]) -> Tally {
             confirmations: count(recipe, true),
             objections: count(recipe, false),
         })
-        .filter(|candidate| candidate.confirmations > 0)
+        .filter(|candidate| candidate.confirmations + candidate.objections > 0)
         .max_by_key(|candidate| {
             (
                 candidate.objections == 0,
