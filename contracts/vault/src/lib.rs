@@ -75,7 +75,7 @@ impl Vault {
         }
         from.require_auth();
 
-        token(&env).transfer(&from, &env.current_contract_address(), &amount);
+        token(&env).transfer(&from, env.current_contract_address(), &amount);
         let balance = Self::balance(env.clone(), from.clone()) + amount;
         store_balance(&env, from, balance);
         Ok(balance)
