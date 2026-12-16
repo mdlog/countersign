@@ -41,8 +41,7 @@ echo "working directory: $WORK"
 
 # Send a transaction; the network sometimes drops one, so try three times.
 send() {
-  local attempt
-  for attempt in 1 2 3; do
+  for _ in 1 2 3; do
     if "$@" 2>>"$LOG"; then return 0; fi
     sleep 5
   done

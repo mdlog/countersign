@@ -21,3 +21,21 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup show
       - run: ./scripts/prove-cache-refusal.sh
+
+  demo:
+    name: the whole flow on testnet, from a clean machine
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup show
+      - name: Take the Stellar CLI out of the pinned image
+        run: |
+          image="$(grep -m1 '^IMAGE=' scripts/demo.sh | cut -d'"' -f2)"
+          id="$(docker create "$image")"
+          mkdir -p "$HOME/.local/bin"
+          docker cp "$id:/usr/local/bin/stellar" "$HOME/.local/bin/stellar"
+          docker rm "$id"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/stellar" --version
+      - run: ./scripts/demo.sh

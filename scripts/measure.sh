@@ -27,8 +27,7 @@ export XDG_CONFIG_HOME="$WORK/config"
 LOG="$WORK/log"
 echo "working directory: $WORK"
 send() {
-  local attempt
-  for attempt in 1 2 3; do
+  for _ in 1 2 3; do
     if "$@" 2>>"$LOG"; then return 0; fi
     sleep 5
   done

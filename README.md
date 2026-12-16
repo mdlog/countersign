@@ -45,61 +45,61 @@ What it does, in order: builds the registry and the vault from a source archive 
 Other commands:
 
 ```sh
-./scripts/check.sh                 # format, lints as errors, all 193 tests
+./scripts/check.sh                 # format, lints as errors, all 195 tests
 ./scripts/prove-cache-refusal.sh   # see "A rebuild is not automatically a build from source"
 ./scripts/measure.sh               # the cost table below, measured again on testnet
 ```
 
 ## On testnet
 
-From a run of `./scripts/demo.sh` at commit `18a509f` on 2026-12-16:
+From a run of `./scripts/demo.sh` at commit `4f3a3c5` on 2026-12-16:
 
 | What | Where |
 |---|---|
-| Registry | `CABXKVFYEOYJZ7V4C4I226AR7M7DEXCZMD3YOA5Z6RCQCRHRZEC67MFC` |
-| Vault (now running v2) | `CCMBYUOUBEGKD73I7OWP47NHU77DQLJHHUC2LOQ743BIYNL43O6BNISB` |
-| Verifier A | `GCV77HCKP5K3RU22ZBSG2QDWKEFGTLWWD4QBGZC7URCIYDQ37VHO5K3V` |
-| Verifier B | `GCRWHSKDB2KCC36IAS2ZVCMXGIWSTFVYARLX2BGQ3XE33Y2OALTPAVJ3` |
-| Impostor wasm, refused | `363c31e2c8abd771506e5bd202c2f1accfb402087878f65e6101293838cf4018` |
-| v2 wasm, accepted | `88c90845e9f94eeaa41496b6371d1fa566a89d717fe470f6008aefb6e4ed719c` |
-| The accepted upgrade | transaction `328978f279ee24811a605756289022c61a27356791fbc270630ab6f4ebfa0466` |
+| Registry | `CCBCI3IUU54KGKVGOYCUSIVCID33NXZ52RDX6VBYY3GZ5JRLUSK26OQM` |
+| Vault (now running v2) | `CC47PXJ7YB7X6UCXXY63XNM66SBXX3YRZQ2HFMR3AMZJQU6JZB2AO5K5` |
+| Verifier A | `GB3RBKY6TXTZW44I4UUJ4TMWHXCPQELJCRIVBHAZF3YOOJQARVLH37JB` |
+| Verifier B | `GCO3B6PVX6O3NYCC7GABEIDW3CEHYHJJRSO7O7SVCWPXI5KW6FEIJQDN` |
+| Impostor wasm, refused | `d414aae9142681c95ef0b3ccc36bc7f2ea6e2ad255ac025dc686945085af7157` |
+| v2 wasm, accepted | `389cda5db735047e5397b4a790aae1acaec364208fdd7b22ea28c6d50e3c0364` |
+| The accepted upgrade | transaction `e2da8e5e65620bce648d7a6448ca4c46cd0a04cb99b9ee24db74becaa708e4f7` |
 
 The eight statements, as transactions, in the order they were recorded:
 
-- `80c5d1d56de1141d120a5e3bd4860408476b90d82978d3f57e97f0f01b987d66` (A, the registry's own wasm: reproduced)
-- `25916bb5aeb50baf0730c4f4c6ffd6df91438fc5c53989dacc0106c9e770faef` (A, the vault's first wasm: reproduced)
-- `f0513e93252da81a676bb142ee443f9746b8bb45e6e207dea48e5a96bfd45d97` (B, the registry's own wasm: reproduced)
-- `d4a596e7e88105439738b236b5c7e28350b23ed237cb5b924e973a4f3b4a0542` (B, the vault's first wasm: reproduced)
-- `054f9ffb33534a0d2dd123432150ce55d544aa9bf7943068cd98a785868ecd51` (A, the impostor: got a different wasm)
-- `685716a505ff5c0aeee8e233b72bc2862b06f0966fa21b173c57543e8b886556` (B, the impostor: got a different wasm)
-- `28540069fc6e6e6c8bd3e0b61e7eeb68171196694eae4abb064837e102f920cc` (A, v2: reproduced)
-- `b33efed67d1c5862c4ae7b392937ad257ac59b6a928ac7f7b3f866a4d8a50286` (B, v2: reproduced)
+- `4cae8c9c21c1a4f20cd1b4d68658ca8a6dac04cbf3d10b26e6e75ffab3bd3673` (A, the registry's own wasm: reproduced)
+- `b3abc352ab1212484b02264567e1b8f23b9a85deecdad13de51966b56edf7440` (A, the vault's first wasm: reproduced)
+- `fd92f63207378a8be0803b2bd5a69a36bb0bcb49c6b765f0c654026b302580dd` (B, the registry's own wasm: reproduced)
+- `3d0b0f5d8811f607bab1153a9e6ce1c5c932c386225095953f1fdc527e26e4e0` (B, the vault's first wasm: reproduced)
+- `943ea11debd545b40dcbe047b8f27425da6fed8df351d40107388c04acfd0a8b` (A, the impostor: got a different wasm)
+- `bcc61a7b316e0bfc33c927694d05ab754392f0f879b76a6993e7e7168c98eda1` (B, the impostor: got a different wasm)
+- `c1d6bf9f7942f03b459990689231a5d15e1bdae30772d8f71f6f4e3231ec7bec` (A, v2: reproduced)
+- `57a08d0673f63f263af3c74433be9ac816e143ed766dca6140a97bb305d6d904` (B, v2: reproduced)
 
 Each resolves at `https://horizon-testnet.stellar.org/transactions/<hash>`.
 
 Ask the registry yourself:
 
 ```sh
-stellar contract invoke --id CABXKVFYEOYJZ7V4C4I226AR7M7DEXCZMD3YOA5Z6RCQCRHRZEC67MFC --source-account GCV77HCKP5K3RU22ZBSG2QDWKEFGTLWWD4QBGZC7URCIYDQ37VHO5K3V --network testnet -- \
-  tally_contract --contract CCMBYUOUBEGKD73I7OWP47NHU77DQLJHHUC2LOQ743BIYNL43O6BNISB --verifiers '["GCV77HCKP5K3RU22ZBSG2QDWKEFGTLWWD4QBGZC7URCIYDQ37VHO5K3V","GCRWHSKDB2KCC36IAS2ZVCMXGIWSTFVYARLX2BGQ3XE33Y2OALTPAVJ3"]'
-stellar contract invoke --id CABXKVFYEOYJZ7V4C4I226AR7M7DEXCZMD3YOA5Z6RCQCRHRZEC67MFC --source-account GCV77HCKP5K3RU22ZBSG2QDWKEFGTLWWD4QBGZC7URCIYDQ37VHO5K3V --network testnet -- \
-  tally --wasm_hash 363c31e2c8abd771506e5bd202c2f1accfb402087878f65e6101293838cf4018 --verifiers '["GCV77HCKP5K3RU22ZBSG2QDWKEFGTLWWD4QBGZC7URCIYDQ37VHO5K3V","GCRWHSKDB2KCC36IAS2ZVCMXGIWSTFVYARLX2BGQ3XE33Y2OALTPAVJ3"]'
+stellar contract invoke --id CCBCI3IUU54KGKVGOYCUSIVCID33NXZ52RDX6VBYY3GZ5JRLUSK26OQM --source-account GB3RBKY6TXTZW44I4UUJ4TMWHXCPQELJCRIVBHAZF3YOOJQARVLH37JB --network testnet -- \
+  tally_contract --contract CC47PXJ7YB7X6UCXXY63XNM66SBXX3YRZQ2HFMR3AMZJQU6JZB2AO5K5 --verifiers '["GB3RBKY6TXTZW44I4UUJ4TMWHXCPQELJCRIVBHAZF3YOOJQARVLH37JB","GCO3B6PVX6O3NYCC7GABEIDW3CEHYHJJRSO7O7SVCWPXI5KW6FEIJQDN"]'
+stellar contract invoke --id CCBCI3IUU54KGKVGOYCUSIVCID33NXZ52RDX6VBYY3GZ5JRLUSK26OQM --source-account GB3RBKY6TXTZW44I4UUJ4TMWHXCPQELJCRIVBHAZF3YOOJQARVLH37JB --network testnet -- \
+  tally --wasm_hash d414aae9142681c95ef0b3ccc36bc7f2ea6e2ad255ac025dc686945085af7157 --verifiers '["GB3RBKY6TXTZW44I4UUJ4TMWHXCPQELJCRIVBHAZF3YOOJQARVLH37JB","GCO3B6PVX6O3NYCC7GABEIDW3CEHYHJJRSO7O7SVCWPXI5KW6FEIJQDN"]'
 ```
 
 The first answers two confirmations, the second two objections. A refused upgrade leaves no transaction: the refusal happens in simulation and nothing is submitted. What the ledger shows instead is that the vault never ran the impostor, and the two objections.
 
 ### From this repository to the deployed code
 
-The registry and the vault above run code built from commit `18a509f`. To check that yourself, pack that commit, and let the tool rebuild it and compare with what the ledger holds:
+The registry and the vault above run code built from commit `4f3a3c5`. To check that yourself, pack that commit, and let the tool rebuild it and compare with what the ledger holds:
 
 ```sh
 cargo install --locked --path cli     # puts stellar-countersign on the PATH; the Stellar CLI finds it as a plugin
-git archive --format=tar.gz --prefix=countersign-src/ 18a509f > source.tar.gz
-stellar countersign verify --network testnet --source source.tar.gz --contract CCMBYUOUBEGKD73I7OWP47NHU77DQLJHHUC2LOQ743BIYNL43O6BNISB
-stellar countersign verify --network testnet --source source.tar.gz --contract CABXKVFYEOYJZ7V4C4I226AR7M7DEXCZMD3YOA5Z6RCQCRHRZEC67MFC
+git archive --format=tar.gz --prefix=countersign-src/ 4f3a3c5 > source.tar.gz
+stellar countersign verify --network testnet --source source.tar.gz --contract CC47PXJ7YB7X6UCXXY63XNM66SBXX3YRZQ2HFMR3AMZJQU6JZB2AO5K5
+stellar countersign verify --network testnet --source source.tar.gz --contract CCBCI3IUU54KGKVGOYCUSIVCID33NXZ52RDX6VBYY3GZ5JRLUSK26OQM
 ```
 
-Each prints `REPRODUCED` and exits 0. The archive's SHA-256 is `331b70ddb5c0a0873ce84bba50920a1637724347cb998b0a346ecbdf4c835a46`, the value recorded inside both deployed wasm files; git 2.43.0 and git 2.39.5 both produce it. If your git packs the commit differently, the tool stops at the hash check and says so; it does not report a mismatch.
+Each prints `REPRODUCED` and exits 0. The archive's SHA-256 is `ba0a5ded2e71f837899808331b3db763ed5a86d98d8af967eb688fd8c2bff8a8`, the value recorded inside both deployed wasm files; git 2.43.0 and git 2.39.5 both produce it. If your git packs the commit differently, the tool stops at the hash check and says so; it does not report a mismatch.
 
 ## Status
 
@@ -117,7 +117,7 @@ A confirmation says: this verifier ran the recipe's build, in the recipe's image
 
 The guard fails closed. A missing, expired or retracted statement counts as silence, and silence never passes. Statements live for the longest the network allows (about 180 days) and anyone can call `renew` to extend one.
 
-Callers pay for their own entries and nothing else. The registry does not extend its own lifetime at its callers' expense; whoever depends on it keeps it alive with `stellar contract extend`, as with any contract. The demo's last step does exactly that. On testnet on 2026-12-16, keeping the registry's code (15,827 bytes) alive for the longest the network allows cost 111.34 XLM, and its instance 0.10 XLM (transactions `49516f1b3d46d65e0b0652396ab191fff58d88015f2c6f2f1050f895b081a197` and `6f81bf502ff974686632bba4f88e20a9d008ac8edaf6f071c70f94ba0f5c550d`). That is the registry's real running cost, and nobody is assigned to pay it: this deployment lives until about June 2027 and then needs someone who cares.
+Callers pay for their own entries and nothing else. The registry does not extend its own lifetime at its callers' expense; whoever depends on it keeps it alive with `stellar contract extend`, as with any contract. The demo's last step does exactly that. On testnet on 2026-12-16, keeping the registry's code (15,827 bytes) alive for the longest the network allows cost 111.90 XLM, and its instance 0.11 XLM (transactions `b95a2694db6e26cd58c653fd1e0e2b30dbc1aad341e408804c88f5c1c6f4d2a7` and `3f6f4bdbd43152502f6afabef9891a689c87d3d26483cbb8931a0f66fdd28c83`). That is the registry's real running cost, and nobody is assigned to pay it: this deployment lives until about June 2027 and then needs someone who cares.
 
 ## A rebuild is not automatically a build from source
 
@@ -133,14 +133,14 @@ Worst case, by simulation on testnet on 2026-12-16 (`./scripts/measure.sh`). Per
 
 | call | instructions | ledger entries | bytes written | resource fee (XLM) |
 |---|---|---|---|---|
-| propose, the largest recipe the registry stores | 9,441,442 (2.4%) | 3 (0.8%) | 13,748 (10.4%) | 16.4002 |
-| propose, a typical recipe | 754,570 (0.2%) | 3 (0.8%) | 428 (0.3%) | 0.5115 |
-| attest, a verifier's first statement about a wasm | 691,999 (0.2%) | 4 (1.0%) | 316 (0.2%) | 0.3780 |
+| propose, the largest recipe the registry stores | 9,441,442 (2.4%) | 3 (0.8%) | 13,748 (10.4%) | 16.5267 |
+| propose, a typical recipe | 754,570 (0.2%) | 3 (0.8%) | 428 (0.3%) | 0.5154 |
+| attest, a verifier's first statement about a wasm | 691,999 (0.2%) | 4 (1.0%) | 316 (0.2%) | 0.3809 |
 | attest, replacing a statement | 712,559 (0.2%) | 4 (1.0%) | 316 (0.2%) | 0.0011 |
-| tally, 16 verifiers named, all with statements | 2,518,471 (0.6%) | 18 (4.5%) | 0 | 0.0015 |
-| vault upgrade through the guard, policy of 16 of 16 | 3,132,301 (0.8%) | 21 (5.2%) | 1,100 (0.8%) | 0.0016 |
+| tally, 16 verifiers named, all with statements | 2,517,655 (0.6%) | 18 (4.5%) | 0 | 0.0015 |
+| vault upgrade through the guard, policy of 16 of 16 | 3,113,752 (0.8%) | 21 (5.2%) | 1,100 (0.8%) | 0.0016 |
 
-Most of a first statement's fee is rent for keeping it on the ledger for 180 days.
+Most of a first statement's fee is rent for keeping it on the ledger for 180 days. The fee column moves a little from run to run, because rent depends on how full the network's storage is.
 
 ## For contract authors
 
