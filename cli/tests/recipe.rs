@@ -1,0 +1,423 @@
+use countersign::meta;
+use countersign::recipe::{Recipe, RecipeError};
+use countersign::replay;
+use std::path::Path;
+
+const IMAGE: &str = "docker.io/stellar/stellar-cli:30.0.1@sha256:889575d3764d55e3301bef4eefefe073105e8585eddad313027cb92074ec37bb";
+const SOURCE: &str = "0101010101010101010101010101010101010101010101010101010101010101";
+
+fn strings(values: &[&str]) -> Vec<String> {
+    values.iter().map(|v| v.to_string()).collect()
+}
+
+fn pairs(values: &[(&str, &str)]) -> Vec<(String, String)> {
+    values
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+fn recipe(bldarg: &[&str], bldopt: &[&str]) -> Recipe {
+    Recipe::new(IMAGE, &strings(bldarg), &strings(bldopt), SOURCE, None).unwrap()
+}
+
+// ------------------------------------------------------------ canonical form
+
+#[test]
+fn build_options_are_stored_sorted_and_without_repeats() {
+    let r = recipe(
+        &[],
+        &["--package=vault", "--locked", "--features=v2", "--locked"],
+    );
+    assert_eq!(
+        r.bldopt(),
+        strings(&["--features=v2", "--locked", "--package=vault"])
+    );
+}
+
+#[test]
+fn the_default_build_arguments_are_stored_as_none() {
+    let r = recipe(&["contract", "build"], &[]);
+    assert!(r.bldarg().is_empty());
+}
+
+#[test]
+fn other_build_arguments_keep_their_order() {
+    let r = recipe(&["cargo", "build"], &[]);
+    assert_eq!(r.bldarg(), strings(&["cargo", "build"]));
+}
+
+#[test]
+fn recipes_that_differ_only_in_option_order_are_the_same_recipe() {
+    assert_eq!(recipe(&[], &["--a", "--b"]), recipe(&[], &["--b", "--a"]));
+    assert_eq!(
+        recipe(&[], &["--a", "--b"]).id(),
+        recipe(&[], &["--b", "--a"]).id()
+    );
+}
+
+// ---------------------------------------------------------------- rejecting
+
+#[test]
+fn a_recipe_needs_a_digest_pinned_image_with_a_registry_host() {
+    let short = "stellar/stellar-cli@sha256:889575d3764d55e3301bef4eefefe073105e8585eddad313027cb92074ec37bb";
+    assert_eq!(
+        Recipe::new(short, &[], &[], SOURCE, None),
+        Err(RecipeError::Malformed {
+            field: "bldimg",
+            value: short.to_string()
+        })
+    );
+}
+
+#[test]
+fn a_recipe_needs_a_64_digit_lowercase_source_hash() {
+    assert_eq!(
+        Recipe::new(IMAGE, &[], &[], "ABCD", None),
+        Err(RecipeError::Malformed {
+            field: "source_sha256",
+            value: "ABCD".to_string()
+        })
+    );
+}
+
+#[test]
+fn malformed_options_arguments_and_uris_are_named_in_the_error() {
+    assert_eq!(
+        Recipe::new(IMAGE, &[], &strings(&["-v"]), SOURCE, None),
+        Err(RecipeError::Malformed {
+            field: "bldopt",
+            value: "-v".to_string()
+        })
+    );
+    assert_eq!(
+        Recipe::new(IMAGE, &strings(&[""]), &[], SOURCE, None),
+        Err(RecipeError::Malformed {
+            field: "bldarg",
+            value: String::new()
+        })
+    );
+    assert_eq!(
+        Recipe::new(IMAGE, &[], &[], SOURCE, Some("example.com/x.tar.gz")),
+        Err(RecipeError::Malformed {
+            field: "source_uri",
+            value: "example.com/x.tar.gz".to_string()
+        })
+    );
+}
+
+#[test]
+fn values_longer_than_the_registry_stores_are_rejected() {
+    let long_option = format!("--features={}", "a".repeat(300));
+    assert_eq!(
+        Recipe::new(IMAGE, &[], &[long_option.clone()], SOURCE, None),
+        Err(RecipeError::TooLong {
+            field: "bldopt",
+            value: long_option
+        })
+    );
+    let long_uri = format!("https://{}", "a".repeat(600));
+    assert_eq!(
+        Recipe::new(IMAGE, &[], &[], SOURCE, Some(&long_uri)),
+        Err(RecipeError::TooLong {
+            field: "source_uri",
+            value: long_uri
+        })
+    );
+}
+
+#[test]
+fn more_entries_than_the_registry_stores_are_rejected() {
+    let options: Vec<String> = (0..33).map(|i| format!("--opt{i:02}")).collect();
+    assert_eq!(
+        Recipe::new(IMAGE, &[], &options, SOURCE, None),
+        Err(RecipeError::TooMany("bldopt"))
+    );
+    let arguments: Vec<String> = (0..17).map(|i| format!("arg{i}")).collect();
+    assert_eq!(
+        Recipe::new(IMAGE, &arguments, &[], SOURCE, None),
+        Err(RecipeError::TooMany("bldarg"))
+    );
+}
+
+#[test]
+fn the_limits_are_the_registrys_limits() {
+    use countersign::recipe::{MAX_BLDARG, MAX_BLDOPT, MAX_URI_LEN, MAX_VALUE_LEN};
+    assert_eq!(MAX_BLDARG as u32, countersign_interface::MAX_BLDARG);
+    assert_eq!(MAX_BLDOPT as u32, countersign_interface::MAX_BLDOPT);
+    assert_eq!(MAX_VALUE_LEN as u32, countersign_interface::MAX_VALUE_LEN);
+    assert_eq!(MAX_URI_LEN as u32, countersign_interface::MAX_URI_LEN);
+}
+
+// ----------------------------------------------------------------------- id
+
+/// `fixtures/recipe_ids.json` holds ids computed by the registry contract.
+#[test]
+fn the_id_computed_here_is_the_id_the_registry_computes() {
+    let file: serde_json::Value =
+        serde_json::from_str(include_str!("../../fixtures/recipe_ids.json")).unwrap();
+    let vectors = file["vectors"].as_array().unwrap();
+    assert!(vectors.len() >= 3);
+    for vector in vectors {
+        let recipe = Recipe::from_json(&vector["recipe"]).unwrap();
+        assert_eq!(
+            hex::encode(recipe.id()),
+            vector["id"].as_str().unwrap(),
+            "{}",
+            vector["recipe"]
+        );
+    }
+}
+
+#[test]
+fn a_recipe_survives_a_round_trip_through_json() {
+    let r = Recipe::new(
+        IMAGE,
+        &strings(&["cargo", "build"]),
+        &strings(&["--locked"]),
+        SOURCE,
+        Some("https://example.com/a.tar.gz"),
+    )
+    .unwrap();
+    assert_eq!(Recipe::from_json(&r.to_json()), Ok(r));
+}
+
+#[test]
+fn json_for_the_registry_writes_an_absent_uri_as_null_and_the_hash_as_hex() {
+    let json = recipe(&[], &["--locked"]).to_json();
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "bldarg": [],
+            "bldimg": IMAGE,
+            "bldopt": ["--locked"],
+            "source_sha256": SOURCE,
+            "source_uri": null,
+        })
+    );
+}
+
+// ----------------------------------------------------------------- metadata
+
+#[test]
+fn metadata_entries_are_read_in_the_order_they_were_recorded() {
+    let wasm = include_bytes!("../../fixtures/probe_meta.wasm");
+
+    let entries = meta::entries(wasm).unwrap();
+
+    let keys: Vec<&str> = entries.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(
+        keys,
+        [
+            "rsver",
+            "rssdkver",
+            "cliver",
+            "bldimg",
+            "bldopt",
+            "bldopt",
+            "note",
+            "source_uri",
+            "source_sha256"
+        ]
+    );
+    assert_eq!(entries[4].1, "--locked");
+    assert_eq!(entries[5].1, "--features=v2");
+    assert_eq!(entries[6].1, "hello");
+}
+
+#[test]
+fn a_file_that_is_not_wasm_is_reported_as_such() {
+    assert!(matches!(
+        meta::entries(b"not wasm at all"),
+        Err(meta::MetaError::NotWasm(_))
+    ));
+}
+
+#[test]
+fn a_recipe_is_read_from_a_wasm_that_records_one() {
+    let wasm = include_bytes!("../../fixtures/probe_meta.wasm");
+
+    let recipe = Recipe::from_meta(&meta::entries(wasm).unwrap())
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(recipe.bldimg(), IMAGE);
+    assert_eq!(recipe.bldopt(), strings(&["--features=v2", "--locked"]));
+    assert!(recipe.bldarg().is_empty());
+    assert_eq!(hex::encode(recipe.source_sha256()), "02".repeat(32));
+    assert_eq!(
+        recipe.source_uri(),
+        Some("https://example.com/probe-0.0.0.tar.gz")
+    );
+}
+
+#[test]
+fn a_wasm_that_records_no_sep58_fields_has_no_recipe() {
+    let wasm = include_bytes!("../../fixtures/probe_v1.wasm");
+    assert_eq!(Recipe::from_meta(&meta::entries(wasm).unwrap()), Ok(None));
+}
+
+#[test]
+fn a_wasm_that_records_only_part_of_a_recipe_is_an_error() {
+    let no_image = pairs(&[("bldopt", "--locked"), ("source_sha256", SOURCE)]);
+    assert_eq!(
+        Recipe::from_meta(&no_image),
+        Err(RecipeError::Missing("bldimg"))
+    );
+
+    let no_source = pairs(&[("bldimg", IMAGE)]);
+    assert_eq!(
+        Recipe::from_meta(&no_source),
+        Err(RecipeError::Missing("source_sha256"))
+    );
+}
+
+#[test]
+fn a_field_that_can_only_appear_once_may_not_be_recorded_twice() {
+    let twice = pairs(&[
+        ("bldimg", IMAGE),
+        ("bldimg", IMAGE),
+        ("source_sha256", SOURCE),
+    ]);
+    assert_eq!(
+        Recipe::from_meta(&twice),
+        Err(RecipeError::Repeated("bldimg"))
+    );
+}
+
+// ------------------------------------------------------------------- replay
+
+#[test]
+fn the_default_command_is_contract_build_followed_by_the_options() {
+    let r = recipe(&[], &["--locked", "--package=vault"]);
+    assert_eq!(
+        r.command(),
+        strings(&["contract", "build", "--locked", "--package=vault"])
+    );
+}
+
+#[test]
+fn recorded_build_arguments_replace_the_default_command() {
+    let r = recipe(&["cargo", "build"], &["--release"]);
+    assert_eq!(r.command(), strings(&["cargo", "build", "--release"]));
+}
+
+#[test]
+fn entries_the_toolchain_writes_by_itself_are_not_replayed() {
+    let entries = pairs(&[
+        ("rsver", "1.92.0"),
+        ("rssdkver", "30.0.0#abc"),
+        ("cliver", "30.0.1#def"),
+        ("bldimg", IMAGE),
+        ("note", "hello"),
+    ]);
+    assert_eq!(
+        replay::replayed_meta(&entries),
+        pairs(&[("bldimg", IMAGE), ("note", "hello")])
+    );
+}
+
+/// SEP-58, appendix A: the verifier passes "every recorded field back through
+/// `--meta` so the rebuilt `contractmetav0` section is byte-identical".
+#[test]
+fn every_recorded_entry_is_passed_back_in_its_recorded_order() {
+    let r = recipe(&[], &["--locked"]);
+    let meta = pairs(&[
+        ("bldimg", IMAGE),
+        ("bldopt", "--locked"),
+        ("note", "hello"),
+        ("source_sha256", SOURCE),
+    ]);
+
+    let arguments = replay::build_arguments(&r, &meta);
+
+    assert_eq!(
+        arguments,
+        strings(&[
+            "contract",
+            "build",
+            "--locked",
+            "--meta",
+            &format!("bldimg={IMAGE}"),
+            "--meta",
+            "bldopt=--locked",
+            "--meta",
+            "note=hello",
+            "--meta",
+            &format!("source_sha256={SOURCE}"),
+        ])
+    );
+}
+
+#[test]
+fn a_wasm_with_no_recorded_entries_is_rebuilt_with_the_bare_command() {
+    let r = recipe(&[], &["--locked"]);
+    assert_eq!(
+        replay::build_arguments(&r, &[]),
+        strings(&["contract", "build", "--locked"])
+    );
+}
+
+/// SEP-58: "It is reasonable for a verifier to support only a subset of build
+/// arguments". This tool replays `stellar contract build` and nothing else.
+#[test]
+fn only_the_default_command_is_one_this_tool_rebuilds() {
+    assert!(recipe(&[], &["--locked"]).uses_default_command());
+    assert!(recipe(&["contract", "build"], &[]).uses_default_command());
+    assert!(!recipe(&["cargo", "build"], &[]).uses_default_command());
+    assert!(!recipe(&["keys", "ls"], &[]).uses_default_command());
+}
+
+#[test]
+fn the_container_gets_the_source_at_slash_source_and_the_images_own_toolchain() {
+    let r = recipe(&[], &["--locked"]);
+    let build = strings(&["contract", "build", "--locked"]);
+
+    let arguments = replay::docker_arguments(
+        &r,
+        Path::new("/tmp/src/vault-1.0"),
+        Some("1.100.1-x86_64-unknown-linux-gnu"),
+        &build,
+    );
+
+    assert_eq!(
+        arguments,
+        strings(&[
+            "run",
+            "--rm",
+            "--volume",
+            "/tmp/src/vault-1.0:/source",
+            "--workdir",
+            "/source",
+            "--env",
+            "RUSTUP_TOOLCHAIN=1.100.1-x86_64-unknown-linux-gnu",
+            IMAGE,
+            "contract",
+            "build",
+            "--locked",
+        ])
+    );
+}
+
+#[test]
+fn an_image_without_rustup_is_run_without_a_toolchain_override() {
+    let r = recipe(&[], &[]);
+    let build = strings(&["contract", "build"]);
+
+    let arguments = replay::docker_arguments(&r, Path::new("/s"), None, &build);
+
+    assert_eq!(
+        arguments,
+        strings(&[
+            "run",
+            "--rm",
+            "--volume",
+            "/s:/source",
+            "--workdir",
+            "/source",
+            IMAGE,
+            "contract",
+            "build"
+        ])
+    );
+}

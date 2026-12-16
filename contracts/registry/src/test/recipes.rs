@@ -313,3 +313,43 @@ fn recipe_id_rejects_what_propose_rejects() {
 
     assert_eq!(error, Error::BadImage);
 }
+
+/// `fixtures/recipe_ids.json` is also read by the command-line tool's tests,
+/// which compute the id without a contract. Both have to agree with it, so
+/// they have to agree with each other.
+#[test]
+fn the_ids_in_the_shared_vectors_are_the_ids_this_contract_computes() {
+    let f = Fixture::new();
+    let file: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../fixtures/recipe_ids.json")).unwrap();
+    let vectors = file["vectors"].as_array().unwrap();
+    assert!(vectors.len() >= 3);
+
+    for vector in vectors {
+        let json = &vector["recipe"];
+        let texts = |field: &str| {
+            let mut out = Vec::new(&f.env);
+            for item in json[field].as_array().unwrap() {
+                out.push_back(text(&f.env, item.as_str().unwrap()));
+            }
+            out
+        };
+        let mut source = [0u8; 32];
+        hex::decode_to_slice(json["source_sha256"].as_str().unwrap(), &mut source).unwrap();
+        let recipe = Recipe {
+            bldarg: texts("bldarg"),
+            bldimg: text(&f.env, json["bldimg"].as_str().unwrap()),
+            bldopt: texts("bldopt"),
+            source_sha256: BytesN::from_array(&f.env, &source),
+            source_uri: json["source_uri"].as_str().map(|uri| text(&f.env, uri)),
+        };
+
+        let id = f.client().recipe_id(&recipe);
+
+        assert_eq!(
+            hex::encode(id.to_array()),
+            vector["id"].as_str().unwrap(),
+            "{json}"
+        );
+    }
+}

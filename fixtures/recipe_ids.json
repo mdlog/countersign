@@ -1,0 +1,46 @@
+{
+  "about": "Recipe ids as computed by the registry contract. The contract's tests and the command-line tool's tests both read this file, so the two implementations of the id cannot drift apart.",
+  "vectors": [
+    {
+      "recipe": {
+        "bldarg": [],
+        "bldimg": "docker.io/stellar/stellar-cli:30.0.1@sha256:889575d3764d55e3301bef4eefefe073105e8585eddad313027cb92074ec37bb",
+        "bldopt": [
+          "--features=v2",
+          "--locked",
+          "--package=countersign-vault"
+        ],
+        "source_sha256": "0101010101010101010101010101010101010101010101010101010101010101",
+        "source_uri": null
+      },
+      "id": "32bc7219dfe627ae9246a702cdf2506b15133ba17cd2fe12b8e38b754e54ae4f"
+    },
+    {
+      "recipe": {
+        "bldarg": [],
+        "bldimg": "docker.io/stellar/stellar-cli:30.0.1@sha256:889575d3764d55e3301bef4eefefe073105e8585eddad313027cb92074ec37bb",
+        "bldopt": [],
+        "source_sha256": "abababababababababababababababababababababababababababababababab",
+        "source_uri": "https://example.com/vault-v1.0.0.tar.gz"
+      },
+      "id": "86d6e5fbef5d93a76f24b4bb2fe9b797bea6a5263e3f7bff0af3ecaa7a45ed58"
+    },
+    {
+      "recipe": {
+        "bldarg": [
+          "cargo",
+          "build"
+        ],
+        "bldimg": "registry.example.com:5000/library/rust@sha256:0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+        "bldopt": [
+          "--locked",
+          "--release",
+          "--target=wasm32v1-none"
+        ],
+        "source_sha256": "00000000000000000000000000000000000000000000000000000000000000ff",
+        "source_uri": "ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi"
+      },
+      "id": "5c1d098660ecd3fdb07837c911b1c5a5dc8735307c8cd3e182960679524f22f6"
+    }
+  ]
+}
