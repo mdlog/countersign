@@ -16,7 +16,10 @@
 #                archive whose source says something else.
 #   This tool    is given the same archive and the same wasm, and refuses.
 #
-# Needs: cargo, docker, git. Takes about two minutes.
+# Then the same again with the finished wasm left out of the archive, to show
+# that "ignore wasm files that were there before the build" does not stop it.
+#
+# Needs: cargo, docker, git. Takes about three minutes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -94,6 +97,34 @@ status=0
 grep -E '^(REPRODUCED|MISMATCH|error)' "$WORK/tool-verify.log" | sed 's/^/   /'
 [ "$status" = 2 ] || fail "expected the tool to refuse (exit 2), got $status"
 grep -q 'already contains the directory the build writes to' "$WORK/tool-verify.log" || fail "refused, but not for this reason"
+
+step "Again, with the finished wasm left out of the archive"
+tar -czf "$WORK/archive-2.tar.gz" -C "$WORK/author" --exclude="vault-src/$WASM" vault-src
+SOURCE_SHA_2="$(sha "$WORK/archive-2.tar.gz")"
+META_2=(--meta "bldimg=$IMAGE" --meta bldopt=--locked --meta bldopt=--package=countersign-vault --meta "source_sha256=$SOURCE_SHA_2")
+mkdir "$WORK/naive-2" "$WORK/altered-2"
+tar -xzf "$WORK/archive-2.tar.gz" -C "$WORK/naive-2"
+[ ! -e "$WORK/naive-2/vault-src/$WASM" ] || fail "the finished wasm is still in the second archive"
+echo "wasm files in the unpacked archive's release directory before the build: $(find "$WORK/naive-2/vault-src/$(dirname "$WASM")" -maxdepth 1 -name '*.wasm' | wc -l | tr -d ' ')"
+build "$WORK/naive-2/vault-src" "$WORK/naive-2-build.log" "${META_2[@]}"
+tar -xzf "$WORK/archive-2.tar.gz" -C "$WORK/altered-2" --exclude=vault-src/target
+alter "$WORK/altered-2/vault-src"
+build "$WORK/altered-2/vault-src" "$WORK/altered-2-build.log" "${META_2[@]}"
+NAIVE_2="$(sha "$WORK/naive-2/vault-src/$WASM")"
+ALTERED_2="$(sha "$WORK/altered-2/vault-src/$WASM")"
+echo "crates of this project that cargo compiled: $(grep -c 'Compiling countersign' "$WORK/naive-2-build.log" || true)"
+echo "naive rebuild of the archive      $NAIVE_2"
+echo "what the altered code compiles to $ALTERED_2"
+[ "$NAIVE_2" = "$ALTERED_2" ] || fail "expected the naive rebuild of the second archive to be the altered code"
+echo "   so: the wasm appears during the build, was not there before it, and is still the altered code"
+cp "$WORK/naive-2/vault-src/$WASM" "$WORK/claimed-2.wasm"
+status=0
+"$WORK/tool/bin/stellar-countersign" verify --wasm "$WORK/claimed-2.wasm" --source "$WORK/archive-2.tar.gz" \
+  >"$WORK/tool-verify-2.json" 2>"$WORK/tool-verify-2.log" || status=$?
+grep -E '^(REPRODUCED|MISMATCH|error)' "$WORK/tool-verify-2.log" | sed 's/^/   /'
+[ "$status" = 2 ] || fail "expected the tool to refuse the second archive (exit 2), got $status"
+grep -q 'already contains the directory the build writes to' "$WORK/tool-verify-2.log" || fail "refused, but not for this reason"
+
 echo
-echo "PROVEN: the naive rebuild accepts the archive; the tool refuses it."
-echo "Work directory: $WORK (about 300 MB; delete it when you are done)"
+echo "PROVEN: the naive rebuild accepts both archives; the tool refuses both."
+echo "Work directory: $WORK (about 500 MB; delete it when you are done)"
