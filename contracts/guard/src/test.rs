@@ -9,8 +9,8 @@ use crate::{GuardError, Policy};
 
 // Real wasm, because replacing a contract's code and reading which code a
 // contract runs both go through the ledger. See the registry's fixtures.
-const PROBE_V1: &[u8] = include_bytes!("../../registry/fixtures/probe_v1.wasm");
-const PROBE_V2: &[u8] = include_bytes!("../../registry/fixtures/probe_v2.wasm");
+const PROBE_V1: &[u8] = include_bytes!("../../../fixtures/probe_v1.wasm");
+const PROBE_V2: &[u8] = include_bytes!("../../../fixtures/probe_v2.wasm");
 
 /// A contract that does nothing but use the guard.
 #[contract]
@@ -455,7 +455,7 @@ fn an_upgrade_a_trusted_verifier_objects_to_is_refused() {
 }
 
 mod probe {
-    soroban_sdk::contractimport!(file = "../registry/fixtures/probe_v1.wasm");
+    soroban_sdk::contractimport!(file = "../../fixtures/probe_v1.wasm");
 }
 
 // ---------------------------------------------------------------- property

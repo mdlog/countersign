@@ -10,7 +10,7 @@ use crate::{Error, Vault, VaultClient};
 // The upgrade tests replace the vault's code, which needs real wasm. Any wasm
 // will do for "does the guard let it through"; `tests/upgrade.rs` covers the
 // vault's own second version.
-const OTHER_CODE: &[u8] = include_bytes!("../../registry/fixtures/probe_v2.wasm");
+const OTHER_CODE: &[u8] = include_bytes!("../../../fixtures/probe_v2.wasm");
 
 struct Scene {
     env: Env,

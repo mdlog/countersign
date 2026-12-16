@@ -8,8 +8,8 @@ use soroban_sdk::{vec, Address, BytesN, Env, IntoVal, Symbol};
 
 use super::{recipe, Fixture};
 
-const PROBE_V1: &[u8] = include_bytes!("../../fixtures/probe_v1.wasm");
-const PROBE_V2: &[u8] = include_bytes!("../../fixtures/probe_v2.wasm");
+const PROBE_V1: &[u8] = include_bytes!("../../../../fixtures/probe_v1.wasm");
+const PROBE_V2: &[u8] = include_bytes!("../../../../fixtures/probe_v2.wasm");
 
 fn upload(env: &Env, wasm: &[u8]) -> BytesN<32> {
     env.deployer().upload_contract_wasm(wasm)
