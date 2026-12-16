@@ -1,0 +1,9 @@
+target/
+*.wasm
+!fixtures/**/*.wasm
+.env
+.env.*
+*.pem
+*.key
+.stellar/
+node_modules/

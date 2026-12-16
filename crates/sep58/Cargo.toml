@@ -1,0 +1,11 @@
+[package]
+name = "sep58"
+description = "Format rules of SEP-58 (Contract Build Reproducibility for Verification) as plain byte matchers. no_std, no dependencies."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dev-dependencies]
+proptest = "1"
+regex = "1"
