@@ -1,0 +1,157 @@
+{
+  "generators": {
+    "address": 2,
+    "nonce": 0,
+    "mux_id": 0
+  },
+  "auth": [
+    [],
+    [
+      [
+        "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+        {
+          "function": {
+            "create_contract_v2_host_fn": {
+              "contract_id_preimage": {
+                "address": {
+                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+                  "salt": "0000000000000000000000000000000000000000000000000000000000000000"
+                }
+              },
+              "executable": {
+                "wasm": "920a7c31e348e8102f1bec17d4fe03a9f5e5c9faeaff7dd3ada3754fa262a6a9"
+              },
+              "constructor_args": []
+            }
+          },
+          "sub_invocations": []
+        }
+      ]
+    ],
+    []
+  ],
+  "ledger": {
+    "protocol_version": 30,
+    "sequence_number": 0,
+    "timestamp": 0,
+    "network_id": "0000000000000000000000000000000000000000000000000000000000000000",
+    "base_reserve": 0,
+    "min_persistent_entry_ttl": 4096,
+    "min_temp_entry_ttl": 16,
+    "max_entry_ttl": 6312000,
+    "ledger_entries": [
+      {
+        "entry": {
+          "last_modified_ledger_seq": 0,
+          "data": {
+            "contract_data": {
+              "ext": "v0",
+              "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
+              "key": "ledger_key_contract_instance",
+              "durability": "persistent",
+              "val": {
+                "contract_instance": {
+                  "executable": {
+                    "wasm": "a41146d7d116b29faf18d228425fa97194e16df1d4f3e5d4f51c58ca557fcc6d"
+                  },
+                  "storage": null
+                }
+              }
+            }
+          },
+          "ext": "v0"
+        },
+        "live_until": 4095
+      },
+      {
+        "entry": {
+          "last_modified_ledger_seq": 0,
+          "data": {
+            "contract_data": {
+              "ext": "v0",
+              "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+              "key": {
+                "ledger_key_nonce": {
+                  "nonce": "801925984706572462"
+                }
+              },
+              "durability": "temporary",
+              "val": "void"
+            }
+          },
+          "ext": "v0"
+        },
+        "live_until": 6311999
+      },
+      {
+        "entry": {
+          "last_modified_ledger_seq": 0,
+          "data": {
+            "contract_data": {
+              "ext": "v0",
+              "contract": "CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK",
+              "key": "ledger_key_contract_instance",
+              "durability": "persistent",
+              "val": {
+                "contract_instance": {
+                  "executable": {
+                    "wasm": "920a7c31e348e8102f1bec17d4fe03a9f5e5c9faeaff7dd3ada3754fa262a6a9"
+                  },
+                  "storage": null
+                }
+              }
+            }
+          },
+          "ext": "v0"
+        },
+        "live_until": 4095
+      },
+      {
+        "entry": {
+          "last_modified_ledger_seq": 0,
+          "data": {
+            "contract_code": {
+              "ext": {
+                "v1": {
+                  "ext": "v0",
+                  "cost_inputs": {
+                    "ext": "v0",
+                    "n_instructions": 24,
+                    "n_functions": 2,
+                    "n_globals": 3,
+                    "n_table_entries": 0,
+                    "n_types": 2,
+                    "n_data_segments": 4,
+                    "n_elem_segments": 0,
+                    "n_imports": 2,
+                    "n_exports": 6,
+                    "n_data_segment_bytes": 391
+                  }
+                }
+              },
+              "hash": "920a7c31e348e8102f1bec17d4fe03a9f5e5c9faeaff7dd3ada3754fa262a6a9",
+              "code": "0061736d01000000010a0260017e017e6000017e020d02016201380000016c01360000030302000105030100100619037f00418080c0000b7f00418080c0000b7f00418080c0000b073d06066d656d6f72790200077570677261646500020776657273696f6e0003015f03000a5f5f646174615f656e6403010b5f5f686561705f6261736503020a3a022f000240200042ff018342c800510440200010004280808080708342808080808004510d010b000b200010011a42020b08004284808080100b001e11636f6e7472616374656e766d6574617630000000000000001e00000000006f0e636f6e74726163746d65746176300000000000000005727376657200000000000006312e39322e3000000000000000000008727373646b7665720000002f33302e302e3023343134646437646439356536373938646237643233383939663934313837303137653431303737640000530e636f6e74726163746d65746176300000000000000006636c6976657200000000002f33302e302e3123663261376237343137356333343538356633623330613161626634326132643431636263633339300000ab010e636f6e747261637473706563763000000000000000405265706c616365207468697320636f6e7472616374277320636f64652e204e6f20636865636b733a20746869732069732061207465737420666978747572652e00000007757067726164650000000001000000000000000d6e65775f7761736d5f68617368000000000003ee000000200000000000000000000000000000000776657273696f6e00000000000000000100000004"
+            }
+          },
+          "ext": "v0"
+        },
+        "live_until": 4095
+      },
+      {
+        "entry": {
+          "last_modified_ledger_seq": 0,
+          "data": {
+            "contract_code": {
+              "ext": "v0",
+              "hash": "a41146d7d116b29faf18d228425fa97194e16df1d4f3e5d4f51c58ca557fcc6d",
+              "code": "746573745f636f6e74726163745f666f725f636f6e74726163745f69645f4341414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414144324b4d"
+            }
+          },
+          "ext": "v0"
+        },
+        "live_until": 4095
+      }
+    ]
+  },
+  "events": []
+}

@@ -12,8 +12,7 @@ use regex::Regex;
 
 // SEP-58 section 1, "Build environment fields", and section 2, "Source
 // identification fields". The table in the SEP writes `|` as `&#124;`.
-const BLDIMG: &str =
-    r"^(?:localhost(?::\d+)?|[^\s@/]*[.:][^\s@/]*)/[^\s@]+@sha256:[0-9a-f]{64}$";
+const BLDIMG: &str = r"^(?:localhost(?::\d+)?|[^\s@/]*[.:][^\s@/]*)/[^\s@]+@sha256:[0-9a-f]{64}$";
 const BLDOPT: &str = r"^--[A-Za-z][A-Za-z0-9_-]*(=.+)?$";
 const BLDARG: &str = r"^.+$";
 const SOURCE_SHA256: &str = r"^[0-9a-f]{64}$";
@@ -92,7 +91,17 @@ fn bldopt_accepts_the_examples_given_in_the_sep() {
 
 #[test]
 fn bldopt_rejects_anything_that_is_not_one_long_flag() {
-    for value in ["", "-", "--", "-v", "--9lives", "--flag=", "--flag value", "build", "--a b=c"] {
+    for value in [
+        "",
+        "-",
+        "--",
+        "-v",
+        "--9lives",
+        "--flag=",
+        "--flag value",
+        "build",
+        "--a b=c",
+    ] {
         assert!(!sep58::is_bldopt(value.as_bytes()), "{value:?}");
     }
 }
@@ -124,7 +133,14 @@ fn source_uri_accepts_https_and_other_schemes() {
 
 #[test]
 fn source_uri_rejects_missing_scheme_or_whitespace() {
-    for value in ["", "example.com/x.tar.gz", "https:", ":x", "1http://x", "https://a b"] {
+    for value in [
+        "",
+        "example.com/x.tar.gz",
+        "https:",
+        ":x",
+        "1http://x",
+        "https://a b",
+    ] {
         assert!(!sep58::is_source_uri(value.as_bytes()), "{value:?}");
     }
 }
@@ -143,7 +159,9 @@ fn non_ascii_bytes_are_rejected_everywhere() {
     assert!(!sep58::is_bldimg(image.as_bytes()));
     assert!(!sep58::is_bldopt("--features=caf\u{e9}".as_bytes()));
     assert!(!sep58::is_bldarg("caf\u{e9}".as_bytes()));
-    assert!(!sep58::is_source_uri("https://caf\u{e9}.example/x".as_bytes()));
+    assert!(!sep58::is_source_uri(
+        "https://caf\u{e9}.example/x".as_bytes()
+    ));
     assert!(!sep58::is_bldarg(&[0xff, 0xfe]));
 }
 
@@ -167,10 +185,17 @@ fn noise() -> impl Strategy<Value = String> {
 /// A value that is valid by construction, so that edits land near the border.
 fn well_formed(kind: usize) -> BoxedStrategy<String> {
     match kind {
-        0 => ("[a-z]{1,8}(\\.[a-z]{2,4}|:[0-9]{2,4})", "[a-z0-9/:._-]{1,20}", "[0-9a-f]{64}")
+        0 => (
+            "[a-z]{1,8}(\\.[a-z]{2,4}|:[0-9]{2,4})",
+            "[a-z0-9/:._-]{1,20}",
+            "[0-9a-f]{64}",
+        )
             .prop_map(|(host, path, digest)| format!("{host}/{path}@sha256:{digest}"))
             .boxed(),
-        1 => ("[A-Za-z][A-Za-z0-9_-]{0,12}", proptest::option::of("[ -~]{1,16}"))
+        1 => (
+            "[A-Za-z][A-Za-z0-9_-]{0,12}",
+            proptest::option::of("[ -~]{1,16}"),
+        )
             .prop_map(|(name, value)| match value {
                 Some(value) => format!("--{name}={value}"),
                 None => format!("--{name}"),
@@ -186,8 +211,13 @@ fn well_formed(kind: usize) -> BoxedStrategy<String> {
 
 /// Replace, insert or delete one character of a well-formed value.
 fn edited(kind: usize) -> impl Strategy<Value = String> {
-    (well_formed(kind), any::<prop::sample::Index>(), alphabet(), 0..3u8).prop_map(
-        |(value, at, with, how)| {
+    (
+        well_formed(kind),
+        any::<prop::sample::Index>(),
+        alphabet(),
+        0..3u8,
+    )
+        .prop_map(|(value, at, with, how)| {
             let mut chars: Vec<char> = value.chars().collect();
             let i = at.index(chars.len());
             match how {
@@ -198,8 +228,7 @@ fn edited(kind: usize) -> impl Strategy<Value = String> {
                 }
             }
             chars.into_iter().collect()
-        },
-    )
+        })
 }
 
 fn candidates(kind: usize) -> impl Strategy<Value = String> {

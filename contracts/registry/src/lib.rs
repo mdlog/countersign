@@ -7,11 +7,12 @@
 
 use countersign_interface::{
     ContractTally, Error, Outcome, Recipe, Registry, Statement, Tally, MAX_BLDARG, MAX_BLDOPT,
-    MAX_URI_LEN, MAX_VALUE_LEN,
+    MAX_URI_LEN, MAX_VALUE_LEN, MAX_VERIFIERS,
 };
 use soroban_sdk::xdr::ToXdr;
 use soroban_sdk::{
-    contract, contractevent, contractimpl, contracttype, Address, BytesN, Env, String, Vec,
+    contract, contractevent, contractimpl, contracttype, Address, BytesN, Env, Executable, String,
+    Vec,
 };
 
 #[cfg(test)]
@@ -143,6 +144,96 @@ fn keep_registry_alive(env: &Env) {
     env.storage().instance().extend_ttl(longest, longest);
 }
 
+/// Count what the named verifiers currently say about a wasm.
+fn count(env: &Env, wasm_hash: &BytesN<32>, verifiers: &Vec<Address>) -> Result<Tally, Error> {
+    if verifiers.is_empty() {
+        return Err(Error::NoVerifiers);
+    }
+    if verifiers.len() > MAX_VERIFIERS {
+        return Err(Error::TooManyVerifiers);
+    }
+
+    // One read per named verifier. A verifier named twice would be counted
+    // twice, so that is refused.
+    let named = verifiers.len() as usize;
+    let mut said: [Option<Statement>; MAX_VERIFIERS as usize] =
+        [const { None }; MAX_VERIFIERS as usize];
+    for (index, verifier) in verifiers.iter().enumerate() {
+        if verifiers
+            .iter()
+            .take(index)
+            .any(|earlier| earlier == verifier)
+        {
+            return Err(Error::DuplicateVerifier);
+        }
+        said[index] = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Statement(verifier, wasm_hash.clone()));
+    }
+    let said = &said[..named];
+
+    // Every recipe that at least one named verifier reproduced the wasm from
+    // is a candidate. Report the one closest to an unopposed quorum.
+    let mut best: Option<(BytesN<32>, u32, u32)> = None;
+    for (index, statement) in said.iter().enumerate() {
+        let Some(Statement {
+            recipe_id,
+            outcome: Outcome::Reproduced,
+            ..
+        }) = statement
+        else {
+            continue;
+        };
+        let reproduced_from = |other: &Statement| {
+            other.outcome == Outcome::Reproduced && other.recipe_id == *recipe_id
+        };
+        if said[..index].iter().flatten().any(reproduced_from) {
+            continue; // this recipe has been counted already
+        }
+
+        let (mut confirmations, mut objections) = (0u32, 0u32);
+        for other in said
+            .iter()
+            .flatten()
+            .filter(|other| other.recipe_id == *recipe_id)
+        {
+            match other.outcome {
+                Outcome::Reproduced => confirmations += 1,
+                Outcome::Mismatch(_) => objections += 1,
+            }
+        }
+
+        let better = match &best {
+            None => true,
+            Some((best_id, best_confirmations, best_objections)) => {
+                let rank = (objections == 0, confirmations);
+                let best_rank = (*best_objections == 0, *best_confirmations);
+                rank > best_rank || (rank == best_rank && recipe_id < best_id)
+            }
+        };
+        if better {
+            best = Some((recipe_id.clone(), confirmations, objections));
+        }
+    }
+
+    let total = named as u32;
+    Ok(match best {
+        None => Tally {
+            recipe_id: None,
+            confirmations: 0,
+            objections: 0,
+            silent: total,
+        },
+        Some((recipe_id, confirmations, objections)) => Tally {
+            recipe_id: Some(recipe_id),
+            confirmations,
+            objections,
+            silent: total - confirmations - objections,
+        },
+    })
+}
+
 #[contractimpl]
 impl Registry for RegistryContract {
     fn recipe_id(env: Env, recipe: Recipe) -> Result<BytesN<32>, Error> {
@@ -156,7 +247,10 @@ impl Registry for RegistryContract {
         let key = DataKey::Recipe(recipe_id.clone());
         if !env.storage().persistent().has(&key) {
             env.storage().persistent().set(&key, &recipe);
-            Proposed { recipe_id: recipe_id.clone() }.publish(&env);
+            Proposed {
+                recipe_id: recipe_id.clone(),
+            }
+            .publish(&env);
         }
         keep_alive(&env, &key);
         keep_registry_alive(&env);
@@ -195,7 +289,13 @@ impl Registry for RegistryContract {
         keep_alive(&env, &recipe_key);
         keep_registry_alive(&env);
 
-        Attested { wasm_hash, verifier, recipe_id, outcome }.publish(&env);
+        Attested {
+            wasm_hash,
+            verifier,
+            recipe_id,
+            outcome,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -209,33 +309,48 @@ impl Registry for RegistryContract {
         env.storage().persistent().remove(&key);
         keep_registry_alive(&env);
 
-        Retracted { wasm_hash, verifier }.publish(&env);
+        Retracted {
+            wasm_hash,
+            verifier,
+        }
+        .publish(&env);
         Ok(())
     }
 
     fn statement(env: Env, verifier: Address, wasm_hash: BytesN<32>) -> Option<Statement> {
-        env.storage().persistent().get(&DataKey::Statement(verifier, wasm_hash))
+        env.storage()
+            .persistent()
+            .get(&DataKey::Statement(verifier, wasm_hash))
     }
 
     fn renew(env: Env, verifier: Address, wasm_hash: BytesN<32>) -> Result<(), Error> {
         let key = DataKey::Statement(verifier, wasm_hash);
-        let statement: Statement =
-            env.storage().persistent().get(&key).ok_or(Error::NoStatement)?;
+        let statement: Statement = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(Error::NoStatement)?;
         keep_alive(&env, &key);
         keep_alive(&env, &DataKey::Recipe(statement.recipe_id));
         keep_registry_alive(&env);
         Ok(())
     }
 
-    fn tally(_env: Env, _wasm_hash: BytesN<32>, _verifiers: Vec<Address>) -> Result<Tally, Error> {
-        unimplemented!()
+    fn tally(env: Env, wasm_hash: BytesN<32>, verifiers: Vec<Address>) -> Result<Tally, Error> {
+        count(&env, &wasm_hash, &verifiers)
     }
 
     fn tally_contract(
-        _env: Env,
-        _contract: Address,
-        _verifiers: Vec<Address>,
+        env: Env,
+        contract: Address,
+        verifiers: Vec<Address>,
     ) -> Result<ContractTally, Error> {
-        unimplemented!()
+        // The caller names the contract, never the hash: the registry asks
+        // the ledger what the contract is running at this moment.
+        let Some(Executable::Wasm(wasm_hash)) = contract.executable() else {
+            return Err(Error::NotAWasmContract);
+        };
+        let tally = count(&env, &wasm_hash, &verifiers)?;
+        Ok(ContractTally { wasm_hash, tally })
     }
 }

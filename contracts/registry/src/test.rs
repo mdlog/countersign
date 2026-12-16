@@ -1,7 +1,7 @@
-#![cfg(test)]
-
+mod contracts;
 mod recipes;
 mod statements;
+mod tally;
 
 use countersign_interface::{Recipe, RegistryClient};
 use soroban_sdk::{vec, Address, BytesN, Env, String};

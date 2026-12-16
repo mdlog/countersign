@@ -1,0 +1,29 @@
+# A tiny upgradeable contract used only by the registry's tests.
+# It is not part of the workspace. To rebuild the two wasm files next to this
+# directory, run ../rebuild.sh.
+[package]
+name = "probe"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+v2 = []
+
+[dependencies]
+soroban-sdk = "=30.0.0"
+
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+strip = "symbols"
+debug-assertions = false
+panic = "abort"
+codegen-units = 1
+lto = true

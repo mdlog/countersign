@@ -15,11 +15,16 @@ fn a_statement_can_be_read_back() {
     let wasm = hash(&f.env, 0xaa);
     let recipe_id = f.client().propose(&recipe(&f.env, 1));
 
-    f.client().attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
+    f.client()
+        .attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
 
     assert_eq!(
         f.client().statement(&verifier, &wasm),
-        Some(Statement { recipe_id, outcome: Outcome::Reproduced, ledger: 1234 })
+        Some(Statement {
+            recipe_id,
+            outcome: Outcome::Reproduced,
+            ledger: 1234
+        })
     );
 }
 
@@ -38,7 +43,8 @@ fn attesting_requires_the_verifier_to_authorize_exactly_this_statement() {
     let wasm = hash(&f.env, 0xaa);
     let recipe_id = f.client().propose(&recipe(&f.env, 1));
 
-    f.client().attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
+    f.client()
+        .attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
 
     let auths = f.env.auths();
     assert_eq!(auths.len(), 1);
@@ -79,7 +85,12 @@ fn a_statement_must_point_at_a_proposed_recipe() {
 
     let error = f
         .client()
-        .try_attest(&verifier, &hash(&f.env, 0xaa), &hash(&f.env, 0x77), &Outcome::Reproduced)
+        .try_attest(
+            &verifier,
+            &hash(&f.env, 0xaa),
+            &hash(&f.env, 0x77),
+            &Outcome::Reproduced,
+        )
         .unwrap_err()
         .unwrap();
 
@@ -95,9 +106,17 @@ fn a_mismatch_records_the_hash_the_verifier_got_instead() {
     let got = hash(&f.env, 0xbb);
     let recipe_id = f.client().propose(&recipe(&f.env, 1));
 
-    f.client().attest(&verifier, &wasm, &recipe_id, &Outcome::Mismatch(got.clone()));
+    f.client().attest(
+        &verifier,
+        &wasm,
+        &recipe_id,
+        &Outcome::Mismatch(got.clone()),
+    );
 
-    assert_eq!(f.client().statement(&verifier, &wasm).unwrap().outcome, Outcome::Mismatch(got));
+    assert_eq!(
+        f.client().statement(&verifier, &wasm).unwrap().outcome,
+        Outcome::Mismatch(got)
+    );
 }
 
 #[test]
@@ -110,7 +129,12 @@ fn a_mismatch_that_names_the_same_hash_is_rejected() {
 
     let error = f
         .client()
-        .try_attest(&verifier, &wasm, &recipe_id, &Outcome::Mismatch(wasm.clone()))
+        .try_attest(
+            &verifier,
+            &wasm,
+            &recipe_id,
+            &Outcome::Mismatch(wasm.clone()),
+        )
         .unwrap_err()
         .unwrap();
 
@@ -125,14 +149,24 @@ fn a_new_statement_replaces_the_verifiers_earlier_one() {
     let wasm = hash(&f.env, 0xaa);
     let first = f.client().propose(&recipe(&f.env, 1));
     let second = f.client().propose(&recipe(&f.env, 2));
-    f.client().attest(&verifier, &wasm, &first, &Outcome::Mismatch(hash(&f.env, 0xbb)));
+    f.client().attest(
+        &verifier,
+        &wasm,
+        &first,
+        &Outcome::Mismatch(hash(&f.env, 0xbb)),
+    );
     f.env.ledger().set_sequence_number(50);
 
-    f.client().attest(&verifier, &wasm, &second, &Outcome::Reproduced);
+    f.client()
+        .attest(&verifier, &wasm, &second, &Outcome::Reproduced);
 
     assert_eq!(
         f.client().statement(&verifier, &wasm),
-        Some(Statement { recipe_id: second, outcome: Outcome::Reproduced, ledger: 50 })
+        Some(Statement {
+            recipe_id: second,
+            outcome: Outcome::Reproduced,
+            ledger: 50
+        })
     );
 }
 
@@ -144,10 +178,19 @@ fn statements_by_different_verifiers_do_not_touch_each_other() {
     let wasm = hash(&f.env, 0xaa);
     let recipe_id = f.client().propose(&recipe(&f.env, 1));
 
-    f.client().attest(&one, &wasm, &recipe_id, &Outcome::Reproduced);
-    f.client().attest(&two, &wasm, &recipe_id, &Outcome::Mismatch(hash(&f.env, 0xbb)));
+    f.client()
+        .attest(&one, &wasm, &recipe_id, &Outcome::Reproduced);
+    f.client().attest(
+        &two,
+        &wasm,
+        &recipe_id,
+        &Outcome::Mismatch(hash(&f.env, 0xbb)),
+    );
 
-    assert_eq!(f.client().statement(&one, &wasm).unwrap().outcome, Outcome::Reproduced);
+    assert_eq!(
+        f.client().statement(&one, &wasm).unwrap().outcome,
+        Outcome::Reproduced
+    );
 }
 
 #[test]
@@ -157,7 +200,12 @@ fn statements_about_different_wasms_do_not_touch_each_other() {
     let verifier = Address::generate(&f.env);
     let recipe_id = f.client().propose(&recipe(&f.env, 1));
 
-    f.client().attest(&verifier, &hash(&f.env, 0xaa), &recipe_id, &Outcome::Reproduced);
+    f.client().attest(
+        &verifier,
+        &hash(&f.env, 0xaa),
+        &recipe_id,
+        &Outcome::Reproduced,
+    );
 
     assert_eq!(f.client().statement(&verifier, &hash(&f.env, 0xab)), None);
 }
@@ -171,7 +219,8 @@ fn a_retracted_statement_is_gone() {
     let verifier = Address::generate(&f.env);
     let wasm = hash(&f.env, 0xaa);
     let recipe_id = f.client().propose(&recipe(&f.env, 1));
-    f.client().attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
+    f.client()
+        .attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
 
     f.client().retract(&verifier, &wasm);
 
@@ -185,7 +234,8 @@ fn retracting_leaves_the_recipe_in_place() {
     let verifier = Address::generate(&f.env);
     let wasm = hash(&f.env, 0xaa);
     let recipe_id = f.client().propose(&recipe(&f.env, 1));
-    f.client().attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
+    f.client()
+        .attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
 
     f.client().retract(&verifier, &wasm);
 
@@ -198,7 +248,11 @@ fn there_is_nothing_to_retract_without_a_statement() {
     f.env.mock_all_auths();
     let verifier = Address::generate(&f.env);
 
-    let error = f.client().try_retract(&verifier, &hash(&f.env, 0xaa)).unwrap_err().unwrap();
+    let error = f
+        .client()
+        .try_retract(&verifier, &hash(&f.env, 0xaa))
+        .unwrap_err()
+        .unwrap();
 
     assert_eq!(error, Error::NoStatement);
 }
@@ -211,7 +265,8 @@ fn nobody_can_retract_a_verifiers_statement_for_them() {
     let wasm = hash(&f.env, 0xaa);
     let recipe_id = f.client().propose(&recipe(&f.env, 1));
     f.env.mock_all_auths();
-    f.client().attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
+    f.client()
+        .attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
 
     let result = f
         .client()
@@ -262,7 +317,8 @@ fn attesting_publishes_an_event() {
     let wasm = hash(&f.env, 0xaa);
     let recipe_id = f.client().propose(&recipe(&f.env, 1));
 
-    f.client().attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
+    f.client()
+        .attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
 
     assert_eq!(
         f.env.events().all(),
@@ -283,20 +339,26 @@ fn retracting_publishes_an_event() {
     let verifier = Address::generate(&f.env);
     let wasm = hash(&f.env, 0xaa);
     let recipe_id = f.client().propose(&recipe(&f.env, 1));
-    f.client().attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
+    f.client()
+        .attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
 
     f.client().retract(&verifier, &wasm);
 
     assert_eq!(
         f.env.events().all(),
-        std::vec![Retracted { wasm_hash: wasm, verifier }.to_xdr(&f.env, &f.id)]
+        std::vec![Retracted {
+            wasm_hash: wasm,
+            verifier
+        }
+        .to_xdr(&f.env, &f.id)]
     );
 }
 
 // ------------------------------------------------------------- lifetimes
 
 fn ttl(f: &Fixture, key: &DataKey) -> u32 {
-    f.env.as_contract(&f.id, || f.env.storage().persistent().get_ttl(key))
+    f.env
+        .as_contract(&f.id, || f.env.storage().persistent().get_ttl(key))
 }
 
 #[test]
@@ -318,7 +380,8 @@ fn a_new_statement_lives_as_long_as_the_network_allows() {
     let wasm = hash(&f.env, 0xaa);
     let recipe_id = f.client().propose(&recipe(&f.env, 1));
 
-    f.client().attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
+    f.client()
+        .attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
 
     assert_eq!(ttl(&f, &DataKey::Statement(verifier, wasm)), longest);
 }
@@ -330,10 +393,20 @@ fn attesting_also_keeps_the_recipe_alive() {
     let longest = f.env.storage().max_ttl();
     let verifier = Address::generate(&f.env);
     let recipe_id = f.client().propose(&recipe(&f.env, 1));
-    f.env.ledger().with_mut(|ledger| ledger.sequence_number += 100_000);
-    assert_eq!(ttl(&f, &DataKey::Recipe(recipe_id.clone())), longest - 100_000);
+    f.env
+        .ledger()
+        .with_mut(|ledger| ledger.sequence_number += 100_000);
+    assert_eq!(
+        ttl(&f, &DataKey::Recipe(recipe_id.clone())),
+        longest - 100_000
+    );
 
-    f.client().attest(&verifier, &hash(&f.env, 0xaa), &recipe_id, &Outcome::Reproduced);
+    f.client().attest(
+        &verifier,
+        &hash(&f.env, 0xaa),
+        &recipe_id,
+        &Outcome::Reproduced,
+    );
 
     assert_eq!(ttl(&f, &DataKey::Recipe(recipe_id)), longest);
 }
@@ -346,8 +419,11 @@ fn anyone_can_renew_a_statement_and_its_recipe() {
     let verifier = Address::generate(&f.env);
     let wasm = hash(&f.env, 0xaa);
     let recipe_id = f.client().propose(&recipe(&f.env, 1));
-    f.client().attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
-    f.env.ledger().with_mut(|ledger| ledger.sequence_number += 100_000);
+    f.client()
+        .attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
+    f.env
+        .ledger()
+        .with_mut(|ledger| ledger.sequence_number += 100_000);
     f.env.set_auths(&[]);
 
     f.client().renew(&verifier, &wasm);
@@ -362,7 +438,11 @@ fn there_is_nothing_to_renew_without_a_statement() {
     let f = Fixture::new();
     let verifier = Address::generate(&f.env);
 
-    let error = f.client().try_renew(&verifier, &hash(&f.env, 0xaa)).unwrap_err().unwrap();
+    let error = f
+        .client()
+        .try_renew(&verifier, &hash(&f.env, 0xaa))
+        .unwrap_err()
+        .unwrap();
 
     assert_eq!(error, Error::NoStatement);
 }

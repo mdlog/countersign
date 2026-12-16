@@ -101,7 +101,10 @@ fn the_id_is_the_sha256_of_the_recipe_as_an_xdr_map() {
         ScVal::Vec(Some(ScVec(values.try_into().unwrap())))
     }
     fn entry(key: &str, val: ScVal) -> ScMapEntry {
-        ScMapEntry { key: symbol(key), val }
+        ScMapEntry {
+            key: symbol(key),
+            val,
+        }
     }
 
     let f = Fixture::new();
@@ -109,8 +112,14 @@ fn the_id_is_the_sha256_of_the_recipe_as_an_xdr_map() {
         std::vec![
             entry("bldarg", list(std::vec![])),
             entry("bldimg", string(IMAGE)),
-            entry("bldopt", list(std::vec![string("--locked"), string("--package=vault")])),
-            entry("source_sha256", ScVal::Bytes(ScBytes([1u8; 32].try_into().unwrap()))),
+            entry(
+                "bldopt",
+                list(std::vec![string("--locked"), string("--package=vault")])
+            ),
+            entry(
+                "source_sha256",
+                ScVal::Bytes(ScBytes([1u8; 32].try_into().unwrap()))
+            ),
             entry("source_uri", string(URI)),
         ]
         .try_into()
@@ -148,7 +157,12 @@ fn a_recipe_with_no_build_options_is_accepted() {
 fn a_recipe_with_its_own_build_arguments_is_accepted() {
     let f = Fixture::new();
     let mut r = recipe(&f.env, 1);
-    r.bldarg = vec![&f.env, text(&f.env, "contract"), text(&f.env, "build"), text(&f.env, "extra")];
+    r.bldarg = vec![
+        &f.env,
+        text(&f.env, "contract"),
+        text(&f.env, "build"),
+        text(&f.env, "extra"),
+    ];
     f.client().propose(&r);
 }
 
@@ -191,14 +205,16 @@ fn a_source_uri_without_a_scheme_is_rejected() {
 
 #[test]
 fn build_options_out_of_order_are_rejected() {
-    let error =
-        rejected(|env, r| r.bldopt = vec![env, text(env, "--package=vault"), text(env, "--locked")]);
+    let error = rejected(|env, r| {
+        r.bldopt = vec![env, text(env, "--package=vault"), text(env, "--locked")]
+    });
     assert_eq!(error, Error::OptionsNotSorted);
 }
 
 #[test]
 fn a_repeated_build_option_is_rejected() {
-    let error = rejected(|env, r| r.bldopt = vec![env, text(env, "--locked"), text(env, "--locked")]);
+    let error =
+        rejected(|env, r| r.bldopt = vec![env, text(env, "--locked"), text(env, "--locked")]);
     assert_eq!(error, Error::OptionsNotSorted);
 }
 
@@ -206,7 +222,12 @@ fn a_repeated_build_option_is_rejected() {
 fn a_build_option_that_only_extends_the_previous_one_sorts_after_it() {
     let f = Fixture::new();
     let mut r = recipe(&f.env, 1);
-    r.bldopt = vec![&f.env, text(&f.env, "--a"), text(&f.env, "--a-b"), text(&f.env, "--a=b")];
+    r.bldopt = vec![
+        &f.env,
+        text(&f.env, "--a"),
+        text(&f.env, "--a-b"),
+        text(&f.env, "--a=b"),
+    ];
     f.client().propose(&r);
 }
 
@@ -248,7 +269,8 @@ fn a_build_argument_longer_than_the_limit_is_rejected() {
 
 #[test]
 fn a_build_option_longer_than_the_limit_is_rejected() {
-    let error = rejected(|env, r| r.bldopt = vec![env, long(env, "--features=", MAX_VALUE_LEN + 1)]);
+    let error =
+        rejected(|env, r| r.bldopt = vec![env, long(env, "--features=", MAX_VALUE_LEN + 1)]);
     assert_eq!(error, Error::ValueTooLong);
 }
 
@@ -276,7 +298,8 @@ fn the_most_build_options_allowed_are_accepted_and_one_more_is_not() {
     r.bldopt = many(&f.env, MAX_BLDOPT, |i| std::format!("--opt{i:02}"));
     f.client().propose(&r);
 
-    let error = rejected(|env, r| r.bldopt = many(env, MAX_BLDOPT + 1, |i| std::format!("--opt{i:02}")));
+    let error =
+        rejected(|env, r| r.bldopt = many(env, MAX_BLDOPT + 1, |i| std::format!("--opt{i:02}")));
     assert_eq!(error, Error::TooManyEntries);
 }
 
