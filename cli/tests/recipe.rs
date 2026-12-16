@@ -110,7 +110,7 @@ fn malformed_options_arguments_and_uris_are_named_in_the_error() {
 fn values_longer_than_the_registry_stores_are_rejected() {
     let long_option = format!("--features={}", "a".repeat(300));
     assert_eq!(
-        Recipe::new(IMAGE, &[], &[long_option.clone()], SOURCE, None),
+        Recipe::new(IMAGE, &[], std::slice::from_ref(&long_option), SOURCE, None),
         Err(RecipeError::TooLong {
             field: "bldopt",
             value: long_option
