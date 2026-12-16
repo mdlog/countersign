@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/sep58", "contracts/interface", "contracts/registry"]
+members = ["crates/sep58", "contracts/interface", "contracts/registry", "contracts/guard"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,6 +13,7 @@ soroban-sdk = "=30.0.0"
 sep58 = { path = "crates/sep58" }
 countersign-interface = { path = "contracts/interface" }
 countersign-registry = { path = "contracts/registry" }
+countersign-guard = { path = "contracts/guard" }
 
 [profile.release]
 opt-level = "z"

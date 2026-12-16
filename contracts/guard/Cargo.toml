@@ -1,0 +1,19 @@
+[package]
+name = "countersign-guard"
+description = "Lets a contract refuse code that its chosen verifiers have not reproduced from source."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+countersign-interface = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+countersign-registry = { workspace = true }
+proptest = "1"
