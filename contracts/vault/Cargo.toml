@@ -1,0 +1,25 @@
+[package]
+name = "countersign-vault"
+description = "Example: a token vault that can only be upgraded to code its verifiers have reproduced from source."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[features]
+# The second version of the vault. It is the same source built with one more
+# flag, so the two versions have the same source archive and different recipes.
+v2 = []
+
+[dependencies]
+soroban-sdk = { workspace = true }
+countersign-guard = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+countersign-interface = { workspace = true }
+countersign-registry = { workspace = true }
