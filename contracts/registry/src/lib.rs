@@ -138,12 +138,6 @@ fn keep_alive(env: &Env, key: &DataKey) {
     env.storage().persistent().extend_ttl(key, longest, longest);
 }
 
-/// Extend the contract itself, so the registry outlives its quiet periods.
-fn keep_registry_alive(env: &Env) {
-    let longest = env.storage().max_ttl();
-    env.storage().instance().extend_ttl(longest, longest);
-}
-
 /// Count what the named verifiers currently say about a wasm.
 fn count(env: &Env, wasm_hash: &BytesN<32>, verifiers: &Vec<Address>) -> Result<Tally, Error> {
     if verifiers.is_empty() {
@@ -250,7 +244,6 @@ impl Registry for RegistryContract {
             .publish(&env);
         }
         keep_alive(&env, &key);
-        keep_registry_alive(&env);
         Ok(recipe_id)
     }
 
@@ -284,7 +277,6 @@ impl Registry for RegistryContract {
         env.storage().persistent().set(&key, &statement);
         keep_alive(&env, &key);
         keep_alive(&env, &recipe_key);
-        keep_registry_alive(&env);
 
         Attested {
             wasm_hash,
@@ -304,7 +296,6 @@ impl Registry for RegistryContract {
             return Err(Error::NoStatement);
         }
         env.storage().persistent().remove(&key);
-        keep_registry_alive(&env);
 
         Retracted {
             wasm_hash,
@@ -329,7 +320,6 @@ impl Registry for RegistryContract {
             .ok_or(Error::NoStatement)?;
         keep_alive(&env, &key);
         keep_alive(&env, &DataKey::Recipe(statement.recipe_id));
-        keep_registry_alive(&env);
         Ok(())
     }
 

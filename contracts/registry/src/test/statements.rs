@@ -446,3 +446,32 @@ fn there_is_nothing_to_renew_without_a_statement() {
 
     assert_eq!(error, Error::NoStatement);
 }
+
+/// The registry's own code and instance are rented like any other entry.
+/// Whoever writes pays for what they write and no more: a verifier is never
+/// handed the registry's rent because they happened to call next.
+#[test]
+fn writing_does_not_extend_the_registrys_own_lifetime() {
+    use soroban_sdk::testutils::storage::Instance as _;
+
+    let f = Fixture::new();
+    let own_ttl = || {
+        f.env
+            .as_contract(&f.id, || f.env.storage().instance().get_ttl())
+    };
+    let before = own_ttl();
+    assert!(before < f.env.storage().max_ttl());
+    let verifier = Address::generate(&f.env);
+    let wasm = hash(&f.env, 7);
+    f.env.mock_all_auths();
+
+    let recipe_id = f.client().propose(&recipe(&f.env, 1));
+    assert_eq!(own_ttl(), before);
+    f.client()
+        .attest(&verifier, &wasm, &recipe_id, &Outcome::Reproduced);
+    assert_eq!(own_ttl(), before);
+    f.client().renew(&verifier, &wasm);
+    assert_eq!(own_ttl(), before);
+    f.client().retract(&verifier, &wasm);
+    assert_eq!(own_ttl(), before);
+}
