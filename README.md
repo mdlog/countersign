@@ -52,29 +52,54 @@ Other commands:
 
 ## On testnet
 
-From a run of `./scripts/demo.sh` at commit `<<COMMIT>>` on <<DATE>>:
+From a run of `./scripts/demo.sh` at commit `18a509f` on 2026-12-16:
 
 | What | Where |
 |---|---|
-| Registry | `<<REGISTRY>>` |
-| Vault (now running v2) | `<<VAULT>>` |
-| Verifier A | `<<VA>>` |
-| Verifier B | `<<VB>>` |
-| Impostor wasm, refused | `<<IMPOSTOR>>` |
-| v2 wasm, accepted | `<<V2>>` |
-| The accepted upgrade | transaction `<<UPGRADE_TX>>` |
-| Statements (A and B: registry, vault v1, impostor, v2) | transactions <<ATTEST_TXS>> |
+| Registry | `CABXKVFYEOYJZ7V4C4I226AR7M7DEXCZMD3YOA5Z6RCQCRHRZEC67MFC` |
+| Vault (now running v2) | `CCMBYUOUBEGKD73I7OWP47NHU77DQLJHHUC2LOQ743BIYNL43O6BNISB` |
+| Verifier A | `GCV77HCKP5K3RU22ZBSG2QDWKEFGTLWWD4QBGZC7URCIYDQ37VHO5K3V` |
+| Verifier B | `GCRWHSKDB2KCC36IAS2ZVCMXGIWSTFVYARLX2BGQ3XE33Y2OALTPAVJ3` |
+| Impostor wasm, refused | `363c31e2c8abd771506e5bd202c2f1accfb402087878f65e6101293838cf4018` |
+| v2 wasm, accepted | `88c90845e9f94eeaa41496b6371d1fa566a89d717fe470f6008aefb6e4ed719c` |
+| The accepted upgrade | transaction `328978f279ee24811a605756289022c61a27356791fbc270630ab6f4ebfa0466` |
+
+The eight statements, as transactions, in the order they were recorded:
+
+- `80c5d1d56de1141d120a5e3bd4860408476b90d82978d3f57e97f0f01b987d66` (A, the registry's own wasm: reproduced)
+- `25916bb5aeb50baf0730c4f4c6ffd6df91438fc5c53989dacc0106c9e770faef` (A, the vault's first wasm: reproduced)
+- `f0513e93252da81a676bb142ee443f9746b8bb45e6e207dea48e5a96bfd45d97` (B, the registry's own wasm: reproduced)
+- `d4a596e7e88105439738b236b5c7e28350b23ed237cb5b924e973a4f3b4a0542` (B, the vault's first wasm: reproduced)
+- `054f9ffb33534a0d2dd123432150ce55d544aa9bf7943068cd98a785868ecd51` (A, the impostor: got a different wasm)
+- `685716a505ff5c0aeee8e233b72bc2862b06f0966fa21b173c57543e8b886556` (B, the impostor: got a different wasm)
+- `28540069fc6e6e6c8bd3e0b61e7eeb68171196694eae4abb064837e102f920cc` (A, v2: reproduced)
+- `b33efed67d1c5862c4ae7b392937ad257ac59b6a928ac7f7b3f866a4d8a50286` (B, v2: reproduced)
+
+Each resolves at `https://horizon-testnet.stellar.org/transactions/<hash>`.
 
 Ask the registry yourself:
 
 ```sh
-stellar contract invoke --id <<REGISTRY>> --source-account <<VA>> --network testnet -- \
-  tally_contract --contract <<VAULT>> --verifiers '["<<VA>>","<<VB>>"]'
-stellar contract invoke --id <<REGISTRY>> --source-account <<VA>> --network testnet -- \
-  tally --wasm_hash <<IMPOSTOR>> --verifiers '["<<VA>>","<<VB>>"]'
+stellar contract invoke --id CABXKVFYEOYJZ7V4C4I226AR7M7DEXCZMD3YOA5Z6RCQCRHRZEC67MFC --source-account GCV77HCKP5K3RU22ZBSG2QDWKEFGTLWWD4QBGZC7URCIYDQ37VHO5K3V --network testnet -- \
+  tally_contract --contract CCMBYUOUBEGKD73I7OWP47NHU77DQLJHHUC2LOQ743BIYNL43O6BNISB --verifiers '["GCV77HCKP5K3RU22ZBSG2QDWKEFGTLWWD4QBGZC7URCIYDQ37VHO5K3V","GCRWHSKDB2KCC36IAS2ZVCMXGIWSTFVYARLX2BGQ3XE33Y2OALTPAVJ3"]'
+stellar contract invoke --id CABXKVFYEOYJZ7V4C4I226AR7M7DEXCZMD3YOA5Z6RCQCRHRZEC67MFC --source-account GCV77HCKP5K3RU22ZBSG2QDWKEFGTLWWD4QBGZC7URCIYDQ37VHO5K3V --network testnet -- \
+  tally --wasm_hash 363c31e2c8abd771506e5bd202c2f1accfb402087878f65e6101293838cf4018 --verifiers '["GCV77HCKP5K3RU22ZBSG2QDWKEFGTLWWD4QBGZC7URCIYDQ37VHO5K3V","GCRWHSKDB2KCC36IAS2ZVCMXGIWSTFVYARLX2BGQ3XE33Y2OALTPAVJ3"]'
 ```
 
 The first answers two confirmations, the second two objections. A refused upgrade leaves no transaction: the refusal happens in simulation and nothing is submitted. What the ledger shows instead is that the vault never ran the impostor, and the two objections.
+
+### From this repository to the deployed code
+
+The registry and the vault above run code built from commit `18a509f`. To check that yourself, pack that commit, and let the tool rebuild it and compare with what the ledger holds:
+
+```sh
+cargo install --locked --path cli     # puts stellar-countersign on the PATH; the Stellar CLI finds it as a plugin
+git archive --format=tar.gz --prefix=countersign-src/ 18a509f > source.tar.gz
+stellar countersign verify --network testnet --source source.tar.gz --contract CCMBYUOUBEGKD73I7OWP47NHU77DQLJHHUC2LOQ743BIYNL43O6BNISB
+stellar countersign verify --network testnet --source source.tar.gz --contract CABXKVFYEOYJZ7V4C4I226AR7M7DEXCZMD3YOA5Z6RCQCRHRZEC67MFC
+```
+
+Each prints `REPRODUCED` and exits 0. The archive's SHA-256 is `331b70ddb5c0a0873ce84bba50920a1637724347cb998b0a346ecbdf4c835a46`, the value recorded inside both deployed wasm files; git 2.43.0 and git 2.39.5 both produce it. If your git packs the commit differently, the tool stops at the hash check and says so; it does not report a mismatch.
 
 ## Status
 
@@ -84,7 +109,7 @@ The first answers two confirmations, the second two objections. A refused upgrad
 | Works, covered by tests only | A statement being retracted or replaced; `renew`; the guard's separate error for "enough confirmations but someone objects" (5807); policies of up to 16 verifiers; refusal of malformed recipes. |
 | Simulated in the demo | Independence. Both verifiers run on the one machine. Independent verifiers are different people's machines; nothing here makes two accounts independent. |
 | Not done | A recipe with its own build command (`bldarg`) is stored but the tool will not rebuild it: it replays `stellar contract build` only. `.zip` archives. Any web page. Mainnet. A public download link (`source_uri`) in this deployment's recipes: the archive is `git archive` of the commit above. |
-| Not tested | Rebuilding on an ARM machine (the image is pinned to its linux/amd64 build). Docker that runs containers as root. |
+| Not tested | A rebuild on a second machine: every rebuild so far ran on one x86-64 Linux host, in different directories. Rebuilding on an ARM machine (the image is pinned to its linux/amd64 build). Docker that runs containers as root. |
 
 ## What a confirmation means
 
@@ -161,7 +186,7 @@ How this list was made, on 2026-12-16. GitHub CLI: `gh search repos "sep-58"`, `
 | The field formats are exactly SEP-58's | `cargo test -p sep58` (six properties, 4,000 cases each, against the SEP's own regular expressions) | Code quality |
 | A naive rebuild can be fooled by an archive that carries a build directory, with or without the finished wasm in it; the tool refuses both | `./scripts/prove-cache-refusal.sh` | Innovation, Code quality |
 | Every call stays under 11% of any network limit at its worst | `./scripts/measure.sh` | Working product |
-| Two rebuilds on different paths give the same bytes | Every `verify` in the demo is a fresh rebuild in a new directory | Working product |
+| Two rebuilds in different directories of one machine give the same bytes | Every `verify` in the demo is a fresh rebuild in a new directory. Across machines: not yet shown. | Working product |
 | People want this | The quotes at the top are requests and measurements, not users. **Unproven** until someone in that discussion answers. | Market fit |
 
 ## The event's rules
@@ -172,6 +197,7 @@ How this list was made, on 2026-12-16. GitHub CLI: `gh search repos "sep-58"`, `
 | "Testnet or mainnet, your choice. Include your contract IDs or a few transaction hashes so judges can verify it." | "On testnet" |
 | "put your setup steps, any environment variables (no secrets) and the one command that starts your demo in a 'How to run' section of your README or an AGENTS.md file" | "How to run"; `AGENTS.md` |
 | "Only work done during the submission period is scored." | `git log --format='%ad %s' --date=iso-strict`: every commit is dated 2026-12-16 or later |
+| "Your submission must be your own original work, or use third-party code, assets and services you have the right to use under their licenses." | The code in this repository was written for this event. Its 279 third-party packages are Rust crates, every one offered under a permissive licence (MIT, Apache-2.0, BSD or Zlib; one adds Unicode-3.0 for its data tables): `cargo metadata --format-version 1 --locked \| jq -r '.packages[].license' \| sort \| uniq -c`. The regular expressions in the `sep58` tests are quoted from SEP-58. |
 | "It must not [...] expose secrets or private keys" | No key is ever written into the repository; the scripts generate throwaway testnet keys in a temporary directory. `git grep -nE 'S[A-Z2-7]{55}'` finds nothing. |
 | "hidden or misleading content meant to influence how a submission is evaluated, fake or borrowed on-chain evidence, and using several accounts" | Nothing hidden. Every on-chain reference above comes from the demo script, which you can run. `scripts/measure.sh` creates statements that no rebuild stands behind, on an instance of its own, and says so; that instance is not cited as evidence. |
 
