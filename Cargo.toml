@@ -6,7 +6,6 @@ members = ["crates/sep58", "contracts/interface", "contracts/registry", "contrac
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
-repository = "https://github.com/OWNER/countersign"
 
 [workspace.dependencies]
 soroban-sdk = "=30.0.0"

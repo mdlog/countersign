@@ -16,7 +16,7 @@
 #                archive whose source says something else.
 #   This tool    is given the same archive and the same wasm, and refuses.
 #
-# Needs: cargo, stellar, docker, git. Takes about three minutes.
+# Needs: cargo, docker, git. Takes about two minutes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
