@@ -6,17 +6,17 @@ Built for Stellar Hacks: Full Orbit (December 2026). Runs on testnet. Nothing he
 
 ## The problem
 
-A Soroban contract on the ledger is compiled wasm. [SEP-58](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0058.md) (draft) lets a wasm record how it was built, so that anyone can rebuild it from source and compare bytes. What happens to the result of that comparison is left open. Today it lands in one service's database, and nothing on the ledger can read it.
+A Soroban contract on the ledger is compiled wasm. [SEP-58](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0058.md) (draft) lets a wasm record how it was built, so that anyone can rebuild it from source and compare bytes. What happens to the result of that comparison is left open. Today it lands in a service's database or in files in a repository, where no contract can read it.
 
 Three things from the public record, in the words of the people involved ([SDF discussion 1945](https://github.com/orgs/stellar/discussions/1945), "Contract Verification Registry API"):
 
 - "Why do we not serve this information onchain instead?" (tupui, 2026-06-05)
-- "To securely surface multiple verifiers, you need cryptographically signed attestations. Those can be handled off-chain but validated to a signature registered on chain, or they can be tied to an on chain transaction signed by a given verifier identity." (ethanfrey)
+- "To securely surface multiple verifiers, you need cryptographically signed attestations. Those can be handled off-chain but validated to a signature registered on chain, or they can be tied to an on chain transaction signed by a given verifier identity." (ethanfrey, 2026-06-09)
 - "20 of the 113 contracts I track as verified on StellarExpert have been upgraded to code that has no StellarExpert validation. [...] Every one now runs a different wasm from the one that was validated" (pabl0ramirez, checked 2026-10-11)
 
 SEP-58 itself names "an on-chain registry contract that maps contract id (or wasm hash) to these fields" as one place the fields can live, and says consumers should "aggregate across independent verifiers".
 
-So a "verified" mark describes the code that was checked, the contract can be upgraded away from it the next day, and neither a wallet nor another contract can tell.
+So a "verified" mark describes the code that was checked. The contract can be upgraded away from it the next day, nothing in the upgrade asks whether anyone has rebuilt the new code, and no contract can read the answer.
 
 ## What is here
 
@@ -40,7 +40,7 @@ One command, from a fresh clone:
 
 It needs `cargo`, `stellar` (CLI 30.0.1), `docker`, `git` and `curl` on a Linux x86-64 machine, and takes eight to ten minutes, most of it compiling inside the container. It uses throwaway testnet accounts kept in a temporary directory; your own Stellar identities are not touched. No environment variables are required. `STELLAR_NETWORK` (default `testnet`) may be set.
 
-What it does, in order: builds the registry and the vault from a source archive in the pinned image; deploys both; has two verifiers rebuild and record what is deployed; tries to upgrade the vault to an impostor wasm that records the honest recipe but was built from altered source (refused, and both verifiers' rebuilds are recorded as objections); then upgrades to the honest next version (refused with zero and with one confirmation, accepted with two, deposit intact).
+What it does, in order: builds the registry and the vault from a source archive in the pinned image; deploys both; has two verifiers rebuild and record what is deployed; tries to upgrade the vault to an impostor wasm that records the honest recipe but was built from altered source (refused, and both verifiers' rebuilds are recorded as objections); then upgrades to the honest next version (refused with zero and with one confirmation, accepted with two, deposit intact); and last, pays to keep both contracts on the ledger for about 180 days.
 
 Other commands:
 
@@ -117,7 +117,7 @@ A confirmation says: this verifier ran the recipe's build, in the recipe's image
 
 The guard fails closed. A missing, expired or retracted statement counts as silence, and silence never passes. Statements live for the longest the network allows (about 180 days) and anyone can call `renew` to extend one.
 
-Callers pay for their own entries and nothing else. The registry does not extend its own lifetime at its callers' expense; whoever depends on it keeps it alive with `stellar contract extend`, as with any contract.
+Callers pay for their own entries and nothing else. The registry does not extend its own lifetime at its callers' expense; whoever depends on it keeps it alive with `stellar contract extend`, as with any contract. The demo's last step does exactly that. On testnet on 2026-12-16, keeping the registry's code (15,827 bytes) alive for the longest the network allows cost 111.34 XLM, and its instance 0.10 XLM (transactions `49516f1b3d46d65e0b0652396ab191fff58d88015f2c6f2f1050f895b081a197` and `6f81bf502ff974686632bba4f88e20a9d008ac8edaf6f071c70f94ba0f5c550d`). That is the registry's real running cost, and nobody is assigned to pay it: this deployment lives until about June 2027 and then needs someone who cares.
 
 ## A rebuild is not automatically a build from source
 

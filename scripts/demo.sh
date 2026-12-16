@@ -10,6 +10,7 @@
 #      object, on-chain.
 #   5. Upgrade the vault to the honest next version. Refused until both
 #      verifiers have reproduced it, then accepted, deposits intact.
+#   6. Pay to keep both contracts on the ledger for about 180 days.
 #
 # Needs: cargo, stellar (CLI 30.x), docker, git, curl. Takes eight to ten
 # minutes, most of it compiling inside the container. Keys are generated into
@@ -167,12 +168,26 @@ refused 5806 upgrade "$V2"
 verify_expecting 0 --wasm-hash "$V2" --source "$SOURCE" --attest --registry "$REGISTRY" --source-account verifier-b
 echo "with both:"
 send upgrade "$V2" >/dev/null
+UPGRADE_TX="$(grep -o 'tx/[0-9a-f]\{64\}' "$LOG" | tail -1)"
 VERSION="$(stellar contract invoke --id "$VAULT" --source-account admin -- version 2>/dev/null)"
 BALANCE="$(stellar contract invoke --id "$VAULT" --source-account admin -- balance --of "$ADMIN" 2>/dev/null)"
 [ "$VERSION" = 2 ] || fail "the vault reports version $VERSION, expected 2"
 [ "$BALANCE" = '"50000000"' ] || fail "the deposit is $BALANCE, expected 50000000"
 ok "the vault runs version 2 and still holds the 5 XLM"
 stellar countersign status --registry "$REGISTRY" --contract "$VAULT" --verifier "$VA" --verifier "$VB" --threshold 2 >/dev/null
+
+step "7. The admin pays to keep both contracts on the ledger for as long as the network allows"
+# Statements, recipes and deposits already live that long: whoever writes one
+# pays for it. A contract's own code and instance are its operator's to keep.
+MAX_TTL="$(stellar network settings --output json 2>>"$LOG" | grep -o '"max_entry_ttl":[ ]*[0-9]*' | grep -o '[0-9]*$' || true)"
+[ -n "$MAX_TTL" ] || fail "could not read max_entry_ttl from the network's settings"
+keep() { send stellar contract extend "$@" --ledgers-to-extend "$((MAX_TTL - 1))" --ttl-ledger-only --source-account admin; }
+keep --id "$REGISTRY" >/dev/null
+keep --wasm-hash "$(sha "$REGISTRY_WASM")" >/dev/null
+KEEP_REGISTRY="$(grep -o 'tx/[0-9a-f]\{64\}' "$LOG" | tail -2 | tr '\n' ' ')"
+keep --id "$VAULT" >/dev/null
+UNTIL="$(keep --wasm-hash "$V2")"
+ok "the registry and the vault, code and instance, are paid for until about ledger $UNTIL"
 
 step "Done. Everything above is on testnet:"
 cat <<EOF
@@ -187,7 +202,8 @@ cat <<EOF
      stellar contract invoke --id $REGISTRY --source-account $VA --network $STELLAR_NETWORK -- \\
        tally_contract --contract $VAULT --verifiers '["$VA","$VB"]'
 
-   The accepted upgrade: $(grep -o 'tx/[0-9a-f]\{64\}' "$LOG" | tail -1)
+   The accepted upgrade: $UPGRADE_TX
+   Paid to keep the registry's code and instance alive: $KEEP_REGISTRY
    The statements the verifiers recorded, in order:
 $(grep -h -o '"attest": "[0-9a-f]\{64\}"' "$WORK"/verify-*.json | sed 's/^/     /')
 

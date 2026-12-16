@@ -6,7 +6,7 @@
 ./scripts/demo.sh
 ```
 
-The whole flow on Stellar testnet with throwaway accounts: build in the pinned image, deploy, two verifiers rebuild and record, an impostor upgrade is refused, the honest upgrade is accepted. Needs `cargo`, `stellar` (CLI 30.0.1), `docker`, `git`, `curl` on Linux x86-64. Eight to ten minutes. No environment variables are required; `STELLAR_NETWORK` defaults to `testnet`. The script prints the contract ids and transaction hashes it produced.
+The whole flow on Stellar testnet with throwaway accounts: build in the pinned image, deploy, two verifiers rebuild and record, an impostor upgrade is refused, the honest upgrade is accepted, and both contracts are paid for until about 180 days out. Needs `cargo`, `stellar` (CLI 30.0.1), `docker`, `git`, `curl` on Linux x86-64. Eight to ten minutes. No environment variables are required; `STELLAR_NETWORK` defaults to `testnet`. The script prints the contract ids and transaction hashes it produced.
 
 ## Before committing
 
@@ -31,6 +31,7 @@ Formatting, clippy with warnings as errors, and every test, including the vault 
 
 - Tests come first and must be seen to fail before the code that satisfies them is written.
 - The registry has no owner and no upgrade function. Do not add either.
+- A call pays for the entries it writes and never for a contract's own code or instance. Tests in the registry and the vault hold this.
 - The tool never handles a key. Everything on the network goes through the `stellar` command.
 - Anything read from a wasm or a source archive is hostile input.
 - Pinned versions: soroban-sdk 30.0.0, Stellar CLI 30.0.1, Rust 1.92.0 for the workspace. Contracts for deployment are built by `stellar countersign build` in `docker.io/stellar/stellar-cli:30.0.1` at the digest written in `scripts/demo.sh`, never on the host.

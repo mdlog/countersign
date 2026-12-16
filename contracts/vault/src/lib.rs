@@ -44,8 +44,9 @@ fn token(env: &Env) -> TokenClient<'_> {
     TokenClient::new(env, &address)
 }
 
-/// Store a depositor's balance and keep it, and the vault, alive for as long
-/// as the network allows.
+/// Store a depositor's balance and keep it alive for as long as the network
+/// allows. The vault's own lifetime is its operator's to pay for, not the
+/// depositor's.
 fn store_balance(env: &Env, depositor: Address, balance: i128) {
     let longest = env.storage().max_ttl();
     let key = DataKey::Balance(depositor);
@@ -53,7 +54,6 @@ fn store_balance(env: &Env, depositor: Address, balance: i128) {
     env.storage()
         .persistent()
         .extend_ttl(&key, longest, longest);
-    env.storage().instance().extend_ttl(longest, longest);
 }
 
 #[contractimpl]

@@ -5,7 +5,7 @@ use soroban_sdk::testutils::{Address as _, EnvTestConfig, MockAuth, MockAuthInvo
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
 use soroban_sdk::{vec, Address, BytesN, Env, IntoVal, String};
 
-use crate::{Error, Vault, VaultClient};
+use crate::{DataKey, Error, Vault, VaultClient};
 
 // The upgrade tests replace the vault's code, which needs real wasm. Any wasm
 // will do for "does the guard let it through"; `tests/upgrade.rs` covers the
@@ -304,4 +304,46 @@ fn the_admin_authorizes_upgrades_with_the_exact_code_hash() {
     let auths = s.env.auths();
     assert_eq!(auths.len(), 1);
     assert_eq!(auths[0].0, s.admin);
+}
+
+// ------------------------------------------------------------- lifetimes
+
+#[test]
+fn a_deposit_keeps_the_depositors_balance_for_as_long_as_the_network_allows() {
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let s = Scene::new();
+    let alice = s.holder(100);
+
+    s.vault().deposit(&alice, &60);
+
+    let ttl = s.env.as_contract(&s.vault, || {
+        s.env
+            .storage()
+            .persistent()
+            .get_ttl(&DataKey::Balance(alice.clone()))
+    });
+    assert_eq!(ttl, s.env.storage().max_ttl());
+}
+
+/// The vault's own code and instance are rented like any other entry. A
+/// depositor pays for their balance and no more: nobody is handed the vault's
+/// rent because they happened to deposit next.
+#[test]
+fn deposits_and_withdrawals_do_not_extend_the_vaults_own_lifetime() {
+    use soroban_sdk::testutils::storage::Instance as _;
+
+    let s = Scene::new();
+    let own_ttl = || {
+        s.env
+            .as_contract(&s.vault, || s.env.storage().instance().get_ttl())
+    };
+    let before = own_ttl();
+    assert!(before < s.env.storage().max_ttl());
+    let alice = s.holder(100);
+
+    s.vault().deposit(&alice, &60);
+    assert_eq!(own_ttl(), before);
+    s.vault().withdraw(&alice, &10);
+    assert_eq!(own_ttl(), before);
 }
