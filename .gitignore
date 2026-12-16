@@ -7,3 +7,4 @@ target/
 *.key
 .stellar/
 node_modules/
+test_snapshots/

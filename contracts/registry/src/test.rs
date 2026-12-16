@@ -4,6 +4,7 @@ mod statements;
 mod tally;
 
 use countersign_interface::{Recipe, RegistryClient};
+use soroban_sdk::testutils::EnvTestConfig;
 use soroban_sdk::{vec, Address, BytesN, Env, String};
 
 use crate::RegistryContract;
@@ -38,7 +39,11 @@ pub struct Fixture {
 
 impl Fixture {
     pub fn new() -> Self {
-        let env = Env::default();
+        // The SDK would otherwise write a snapshot file per test into the
+        // repository, and one per case for the property tests.
+        let env = Env::new_with_config(EnvTestConfig {
+            capture_snapshot_at_drop: false,
+        });
         let id = env.register(RegistryContract, ());
         Fixture { env, id }
     }
