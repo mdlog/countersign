@@ -40,7 +40,7 @@ One command, from a fresh clone:
 
 It needs `cargo` (through rustup, which picks up the pinned toolchain), a C linker, `stellar` (CLI 30.0.1), `docker`, `git` and `curl` on a Linux x86-64 machine, and takes eight to ten minutes, most of it compiling inside the container. It uses throwaway testnet accounts kept in a temporary directory; your own Stellar identities are not touched. No environment variables are required. `STELLAR_NETWORK` (default `testnet`) may be set.
 
-If you do not have that version of the Stellar CLI, take it out of the pinned image the demo uses anyway:
+If you do not have that version of the Stellar CLI, take it out of the pinned image the demo uses anyway (on a minimal Debian or Ubuntu it also needs the package `libdbus-1-3`):
 
 ```sh
 id="$(docker create "$(grep -m1 '^IMAGE=' scripts/demo.sh | cut -d'"' -f2)")"
