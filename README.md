@@ -10,7 +10,7 @@ A Soroban contract on the ledger is compiled wasm. [SEP-58](https://github.com/s
 
 Three things from the public record, in the words of the people involved ([SDF discussion 1945](https://github.com/orgs/stellar/discussions/1945), "Contract Verification Registry API"):
 
-- "Why do we not serve this information onchain instead?" (tupui, 2026-06-05)
+- "Why do we not serve this information onchain instead? [...] Also if onchain that opens many possibilities with cross contract calls." (tupui, 2026-06-05)
 - "To securely surface multiple verifiers, you need cryptographically signed attestations. Those can be handled off-chain but validated to a signature registered on chain, or they can be tied to an on chain transaction signed by a given verifier identity." (ethanfrey, 2026-06-09)
 - "20 of the 113 contracts I track as verified on StellarExpert have been upgraded to code that has no StellarExpert validation. [...] Every one now runs a different wasm from the one that was validated" (pabl0ramirez, checked 2026-10-11)
 
@@ -38,7 +38,7 @@ One command, from a fresh clone:
 ./scripts/demo.sh
 ```
 
-It needs `cargo` (through rustup, which picks up the pinned toolchain), a C linker, `stellar` (CLI 30.0.1), `docker`, `git` and `curl` on a Linux x86-64 machine, and takes eight to ten minutes, most of it compiling inside the container. It uses throwaway testnet accounts kept in a temporary directory; your own Stellar identities are not touched. No environment variables are required. `STELLAR_NETWORK` (default `testnet`) may be set.
+It needs `cargo` (through rustup, which picks up the pinned toolchain), a C linker, `stellar` (CLI 30.0.1), `docker`, `git` and `curl` on a Linux x86-64 machine, and takes nine to thirteen minutes, most of it compiling inside the container. It uses throwaway testnet accounts kept in a temporary directory; your own Stellar identities are not touched. No environment variables are required. `STELLAR_NETWORK` (default `testnet`) may be set.
 
 If you do not have that version of the Stellar CLI, take it out of the pinned image the demo uses anyway (on a minimal Debian or Ubuntu it also needs the package `libdbus-1-3`):
 
@@ -61,45 +61,45 @@ Other commands:
 
 ## On testnet
 
-From a run of `./scripts/demo.sh` at commit `4f3a3c5` on 2026-12-16:
+From a run of `./scripts/demo.sh` at commit `e49f894` on 2026-12-17. It ran in this repository's CI ([run 50012277373](https://github.com/mdlog/countersign/actions/runs/50012277373)), on a GitHub machine that had none of this project on it before:
 
 | What | Where |
 |---|---|
-| Registry | `CCBCI3IUU54KGKVGOYCUSIVCID33NXZ52RDX6VBYY3GZ5JRLUSK26OQM` |
-| Vault (now running v2) | `CC47PXJ7YB7X6UCXXY63XNM66SBXX3YRZQ2HFMR3AMZJQU6JZB2AO5K5` |
-| Verifier A | `GB3RBKY6TXTZW44I4UUJ4TMWHXCPQELJCRIVBHAZF3YOOJQARVLH37JB` |
-| Verifier B | `GCO3B6PVX6O3NYCC7GABEIDW3CEHYHJJRSO7O7SVCWPXI5KW6FEIJQDN` |
-| Impostor wasm, refused | `d414aae9142681c95ef0b3ccc36bc7f2ea6e2ad255ac025dc686945085af7157` |
-| v2 wasm, accepted | `389cda5db735047e5397b4a790aae1acaec364208fdd7b22ea28c6d50e3c0364` |
-| The accepted upgrade | transaction `e2da8e5e65620bce648d7a6448ca4c46cd0a04cb99b9ee24db74becaa708e4f7` |
+| Registry | `CC33Z6BWSGULYFHJX6OCVUDZG2BSZ6RCRU4PZVHQWFW6RFARRLRPD2XD` |
+| Vault (now running v2) | `CDYEOIZONADKQE5FBITEMVIUCSRGRWDYLW4VJQYFMVGMCIGZ2H2CA3CV` |
+| Verifier A | `GCCRGTNGWF677PRELPVSG4FAPYJ6ASFSJWKPEDZKAXGPCOJYUI4SWUXI` |
+| Verifier B | `GBPDY3HSLAIBYZPMDM4MEN4FAQFCHGE4YAJ3G2W6SDCC4VUI3NAUISKJ` |
+| Impostor wasm, refused | `1a5b4df56c91ce6262b0657fc0116235f4e9ff4550da2455b14880df11980bba` |
+| v2 wasm, accepted | `6e1f9f90a5e47bf7f9c9065cb20cad743079e345dd37f17c3d363844c6487f04` |
+| The accepted upgrade | transaction `797429e829c07406d2634350a4681ee9956f68a25d4b7b34b6f799e448467fcf` |
 
 The eight statements, as transactions, in the order they were recorded:
 
-- `4cae8c9c21c1a4f20cd1b4d68658ca8a6dac04cbf3d10b26e6e75ffab3bd3673` (A, the registry's own wasm: reproduced)
-- `b3abc352ab1212484b02264567e1b8f23b9a85deecdad13de51966b56edf7440` (A, the vault's first wasm: reproduced)
-- `fd92f63207378a8be0803b2bd5a69a36bb0bcb49c6b765f0c654026b302580dd` (B, the registry's own wasm: reproduced)
-- `3d0b0f5d8811f607bab1153a9e6ce1c5c932c386225095953f1fdc527e26e4e0` (B, the vault's first wasm: reproduced)
-- `943ea11debd545b40dcbe047b8f27425da6fed8df351d40107388c04acfd0a8b` (A, the impostor: got a different wasm)
-- `bcc61a7b316e0bfc33c927694d05ab754392f0f879b76a6993e7e7168c98eda1` (B, the impostor: got a different wasm)
-- `c1d6bf9f7942f03b459990689231a5d15e1bdae30772d8f71f6f4e3231ec7bec` (A, v2: reproduced)
-- `57a08d0673f63f263af3c74433be9ac816e143ed766dca6140a97bb305d6d904` (B, v2: reproduced)
+- `6f6a4dd65151fe079af16719d061dc70dd2d73bf0054280319fa115e29ee1496` (A, the registry's own wasm: reproduced)
+- `e3204a93703bde45c8de397cd307abf4b4dbd308e15691d0c1c9d46a5dfe7bda` (A, the vault's first wasm: reproduced)
+- `02d0d2041efbf0a09dbb86a00cee1003e5b43f61fa5d81e0caca4f14a3a1c189` (B, the registry's own wasm: reproduced)
+- `e5c8f106f347afdcfa8854896efe7cf97bd2e42f9c315e307aa3b0038f3c4adc` (B, the vault's first wasm: reproduced)
+- `d47ab81ab75963091dce299771bc7cf6728f2e0e4e3416d673c104c977bbb663` (A, the impostor: got a different wasm)
+- `f64050d7fc76527fe121f16cc18ec59250304e7ea210a4b5a4a5f7ba141ee013` (B, the impostor: got a different wasm)
+- `26f184e876cbad230bca00056f3527065c26cee8bf00b1da51b628453b04ac7c` (A, v2: reproduced)
+- `75e6d9149b8c2828d24b22e44b88b5d4622396db83eafb7cb5671a41b738f25a` (B, v2: reproduced)
 
 Each resolves at `https://horizon-testnet.stellar.org/transactions/<hash>`.
 
 Ask the registry yourself:
 
 ```sh
-stellar contract invoke --id CCBCI3IUU54KGKVGOYCUSIVCID33NXZ52RDX6VBYY3GZ5JRLUSK26OQM --source-account GB3RBKY6TXTZW44I4UUJ4TMWHXCPQELJCRIVBHAZF3YOOJQARVLH37JB --network testnet -- \
-  tally_contract --contract CC47PXJ7YB7X6UCXXY63XNM66SBXX3YRZQ2HFMR3AMZJQU6JZB2AO5K5 --verifiers '["GB3RBKY6TXTZW44I4UUJ4TMWHXCPQELJCRIVBHAZF3YOOJQARVLH37JB","GCO3B6PVX6O3NYCC7GABEIDW3CEHYHJJRSO7O7SVCWPXI5KW6FEIJQDN"]'
-stellar contract invoke --id CCBCI3IUU54KGKVGOYCUSIVCID33NXZ52RDX6VBYY3GZ5JRLUSK26OQM --source-account GB3RBKY6TXTZW44I4UUJ4TMWHXCPQELJCRIVBHAZF3YOOJQARVLH37JB --network testnet -- \
-  tally --wasm_hash d414aae9142681c95ef0b3ccc36bc7f2ea6e2ad255ac025dc686945085af7157 --verifiers '["GB3RBKY6TXTZW44I4UUJ4TMWHXCPQELJCRIVBHAZF3YOOJQARVLH37JB","GCO3B6PVX6O3NYCC7GABEIDW3CEHYHJJRSO7O7SVCWPXI5KW6FEIJQDN"]'
+stellar contract invoke --id CC33Z6BWSGULYFHJX6OCVUDZG2BSZ6RCRU4PZVHQWFW6RFARRLRPD2XD --source-account GCCRGTNGWF677PRELPVSG4FAPYJ6ASFSJWKPEDZKAXGPCOJYUI4SWUXI --network testnet -- \
+  tally_contract --contract CDYEOIZONADKQE5FBITEMVIUCSRGRWDYLW4VJQYFMVGMCIGZ2H2CA3CV --verifiers '["GCCRGTNGWF677PRELPVSG4FAPYJ6ASFSJWKPEDZKAXGPCOJYUI4SWUXI","GBPDY3HSLAIBYZPMDM4MEN4FAQFCHGE4YAJ3G2W6SDCC4VUI3NAUISKJ"]'
+stellar contract invoke --id CC33Z6BWSGULYFHJX6OCVUDZG2BSZ6RCRU4PZVHQWFW6RFARRLRPD2XD --source-account GCCRGTNGWF677PRELPVSG4FAPYJ6ASFSJWKPEDZKAXGPCOJYUI4SWUXI --network testnet -- \
+  tally --wasm_hash 1a5b4df56c91ce6262b0657fc0116235f4e9ff4550da2455b14880df11980bba --verifiers '["GCCRGTNGWF677PRELPVSG4FAPYJ6ASFSJWKPEDZKAXGPCOJYUI4SWUXI","GBPDY3HSLAIBYZPMDM4MEN4FAQFCHGE4YAJ3G2W6SDCC4VUI3NAUISKJ"]'
 ```
 
 The first answers two confirmations, the second two objections. A refused upgrade leaves no transaction: the refusal happens in simulation and nothing is submitted. What the ledger shows instead is that the vault never ran the impostor, and the two objections.
 
 ### From this repository to the deployed code
 
-The registry and the vault above run code built from commit `4f3a3c5`. To check that on your own machine, with no account and nothing sent to the network:
+The registry and the vault above run code built from commit `e49f894`. To check that on your own machine, with no account and nothing sent to the network:
 
 ```sh
 ./scripts/verify-deployed.sh
@@ -109,12 +109,12 @@ It packs that commit, lets the tool rebuild both contracts and compares them wit
 
 ```sh
 cargo install --locked --path cli     # puts stellar-countersign on the PATH; the Stellar CLI finds it as a plugin
-git archive --format=tar.gz --prefix=countersign-src/ 4f3a3c5 > source.tar.gz
-stellar countersign verify --network testnet --source source.tar.gz --contract CC47PXJ7YB7X6UCXXY63XNM66SBXX3YRZQ2HFMR3AMZJQU6JZB2AO5K5
-stellar countersign verify --network testnet --source source.tar.gz --contract CCBCI3IUU54KGKVGOYCUSIVCID33NXZ52RDX6VBYY3GZ5JRLUSK26OQM
+git archive --format=tar.gz --prefix=countersign-src/ e49f894 > source.tar.gz
+stellar countersign verify --network testnet --source source.tar.gz --contract CDYEOIZONADKQE5FBITEMVIUCSRGRWDYLW4VJQYFMVGMCIGZ2H2CA3CV
+stellar countersign verify --network testnet --source source.tar.gz --contract CC33Z6BWSGULYFHJX6OCVUDZG2BSZ6RCRU4PZVHQWFW6RFARRLRPD2XD
 ```
 
-Each prints `REPRODUCED` and exits 0. The archive's SHA-256 is `ba0a5ded2e71f837899808331b3db763ed5a86d98d8af967eb688fd8c2bff8a8`, the value recorded inside both deployed wasm files; git 2.43.0 and git 2.39.5 both produce it. If your git packs the commit differently, the tool stops at the hash check and says so; it does not report a mismatch.
+Each prints `REPRODUCED` and exits 0. This has been done across machines in both directions: the contracts above were built by the CI machine and rebuilt on my desktop, and an earlier pair, built on my desktop at commit `4f3a3c5`, was rebuilt by the CI machine in that same run. The archive's SHA-256 is `d7e3ea2ce2de8159f7ce1dbd9bfd0706d5c717b60396ba88c72cddcbbdf64472`, the value recorded inside both deployed wasm files; git 2.56.1 on the CI machine and git 2.43.0 on mine both produce it. If your git packs the commit differently, the tool stops at the hash check and says so; it does not report a mismatch.
 
 ## Status
 
@@ -124,7 +124,7 @@ Each prints `REPRODUCED` and exits 0. The archive's SHA-256 is `ba0a5ded2e71f837
 | Works, covered by tests only | A statement being retracted or replaced; `renew`; the guard's separate error for "enough confirmations but someone objects" (5807); policies of up to 16 verifiers; refusal of malformed recipes; a tally that follows an external reference when its owner changes it; a statement past its lifetime that still counts. |
 | Simulated in the demo | Independence. Both verifiers run on the one machine. Independent verifiers are different people's machines; nothing here makes two accounts independent. |
 | Not done | A recipe with its own build command (`bldarg`) is stored but the tool will not rebuild it: it replays `stellar contract build` only. `.zip` archives. Any web page. Mainnet. A public download link (`source_uri`) in this deployment's recipes: the archive is `git archive` of the commit above. |
-| Not tested | A rebuild on a second machine: every rebuild so far ran on one x86-64 Linux host, in different directories. Rebuilding on an ARM machine (the image is pinned to its linux/amd64 build). Docker that runs containers as root. |
+| Not tested | Rebuilding on an ARM machine (the image is pinned to its linux/amd64 build), on macOS, or with rootless Docker or Podman. Every rebuild so far ran on one of two x86-64 Linux machines, as uid 1000, 1001 or 0. |
 
 ## What a confirmation means
 
@@ -134,19 +134,19 @@ The guard fails closed. A missing or retracted statement counts as silence, and 
 
 Statements do not lapse. Each is written for the longest the network allows (about 180 days) and anyone can call `renew` to extend it. After that the entry is archived, not erased: a transaction that reads it has to pay to restore it, and then reads what it said ([CAP-66](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0066.md)). So an objection cannot be waited out, and a verifier who no longer stands by a confirmation has to retract it.
 
-Callers pay for their own entries and nothing else. The registry does not extend its own lifetime at its callers' expense; whoever depends on it keeps it alive with `stellar contract extend`, as with any contract. The demo's last step does exactly that. On testnet on 2026-12-16, keeping the registry's code (15,827 bytes) alive for the longest the network allows cost 111.90 XLM, and its instance 0.11 XLM (transactions `b95a2694db6e26cd58c653fd1e0e2b30dbc1aad341e408804c88f5c1c6f4d2a7` and `3f6f4bdbd43152502f6afabef9891a689c87d3d26483cbb8931a0f66fdd28c83`). That is the registry's real running cost, and nobody is assigned to pay it: this deployment lives until about June 2027 and then needs someone who cares.
+Callers pay for their own entries and nothing else. The registry does not extend its own lifetime at its callers' expense; whoever depends on it keeps it alive with `stellar contract extend`, as with any contract. The demo's last step does exactly that. On testnet, keeping the registry's code (15,827 bytes) alive for the longest the network allows cost 135.97 XLM on 2026-12-17, and its instance 0.13 XLM (transactions `a6e77d10bb9467820c4b47893b0ffa20537f35fb1d40ef2ddd5aac66b6dfc9cf` and `5de2d172b39fd3a7f529d6220d6fb2c1c4d804f91f8c899f3779b4a7532d5900`). The day before, the same code had cost 111.90 XLM (`b95a2694db6e26cd58c653fd1e0e2b30dbc1aad341e408804c88f5c1c6f4d2a7`): the price follows how full the network's storage is. That is the registry's real running cost, and nobody is assigned to pay it: this deployment lives until about June 2027 and then needs someone who cares.
 
-The guard judges only the upgrades that go through it. A contract deployed from an external reference (Protocol 28, [CAP-85](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0085.md)) gets new code whenever the reference's owner changes one ledger entry; the contract is not called, so a guard inside it never runs. Deploy a guarded contract from a wasm hash, as the demo does, and give it no other function that changes its code. You can see which kind a contract is: this prints `{"wasm":"389c..."}` for the vault above, and something else for a contract run by reference (it needs `jq`).
+The guard judges only the upgrades that go through it. A contract deployed from an external reference (Protocol 28, [CAP-85](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0085.md)) gets new code whenever the reference's owner changes one ledger entry; the contract is not called, so a guard inside it never runs. Deploy a guarded contract from a wasm hash, as the demo does, and give it no other function that changes its code. You can see which kind a contract is: this prints `{"wasm":"6e1f..."}` for the vault above, and something else for a contract run by reference (it needs `jq`).
 
 ```sh
-stellar ledger entry fetch contract-data --contract CC47PXJ7YB7X6UCXXY63XNM66SBXX3YRZQ2HFMR3AMZJQU6JZB2AO5K5 --instance --network testnet | jq -c '.. | .executable? // empty'
+stellar ledger entry fetch contract-data --contract CDYEOIZONADKQE5FBITEMVIUCSRGRWDYLW4VJQYFMVGMCIGZ2H2CA3CV --instance --network testnet | jq -c '.. | .executable? // empty'
 ```
 
 Asking about such a contract from outside works: `tally_contract` follows the reference and answers for the wasm the contract runs at that moment.
 
 ## A rebuild is not automatically a build from source
 
-`./scripts/prove-cache-refusal.sh` shows this on your machine in about three minutes. An author builds altered code once, puts the innocent source file back, and publishes an archive that also contains the build directory. A verifier who unpacks that archive and replays the recorded command, exactly as SEP-58's appendix A shows, gets the altered code back: cargo finds its own bookkeeping, compiles none of the project's crates, and the "reproduced" wasm is byte for byte the one from the altered source. Measured here with cargo 1.100.1 in `stellar/stellar-cli:30.0.1`.
+`./scripts/prove-cache-refusal.sh` shows this on your machine in three to six minutes. An author builds altered code once, puts the innocent source file back, and publishes an archive that also contains the build directory. A verifier who unpacks that archive and replays the recorded command, exactly as SEP-58's appendix A shows, gets the altered code back: cargo finds its own bookkeeping, compiles none of the project's crates, and the "reproduced" wasm is byte for byte the one from the altered source. Measured here with cargo 1.100.1 in `stellar/stellar-cli:30.0.1`.
 
 The tool asks the image's own cargo where the build will write (`cargo metadata`) and refuses an archive that already contains that directory. Checking for wasm files that were present before the build is not enough: the script's second half leaves the finished wasm out of the archive, the wasm then appears during the build, and it is still the altered code.
 
@@ -212,7 +212,8 @@ How this list was made, on 2026-12-16 and 17. GitHub CLI: `gh search repos "sep-
 | The field formats are exactly SEP-58's | `cargo test -p sep58` (six properties, 4,000 cases each, against the SEP's own regular expressions) | Code quality |
 | A naive rebuild can be fooled by an archive that carries a build directory, with or without the finished wasm in it; the tool refuses both | `./scripts/prove-cache-refusal.sh` | Innovation, Code quality |
 | Every call stays under 11% of any network limit at its worst | `./scripts/measure.sh` | Working product |
-| Two rebuilds in different directories of one machine give the same bytes | Every `verify` in the demo is a fresh rebuild in a new directory. Across machines: not yet shown. | Working product |
+| The same recipe gives the same bytes on another machine, whoever runs it | `./scripts/verify-deployed.sh` on yours: it rebuilds what the CI machine built. CI runs it too, as uid 1001. | Working product |
+| The demo runs on a clean machine | The CI job `demo`, on every push | Working product |
 | People want this | The quotes at the top are requests and measurements, not users. **Unproven** until someone in that discussion answers. | Market fit |
 
 ## The event's rules

@@ -6,7 +6,7 @@
 ./scripts/demo.sh
 ```
 
-The whole flow on Stellar testnet with throwaway accounts: build in the pinned image, deploy, two verifiers rebuild and record, an impostor upgrade is refused, the honest upgrade is accepted, and both contracts are paid for until about 180 days out. Needs `cargo`, `stellar` (CLI 30.0.1), `docker`, `git`, `curl` on Linux x86-64. Eight to ten minutes. No environment variables are required; `STELLAR_NETWORK` defaults to `testnet`. The script prints the contract ids and transaction hashes it produced.
+The whole flow on Stellar testnet with throwaway accounts: build in the pinned image, deploy, two verifiers rebuild and record, an impostor upgrade is refused, the honest upgrade is accepted, and both contracts are paid for until about 180 days out. Needs `cargo`, `stellar` (CLI 30.0.1), `docker`, `git`, `curl` on Linux x86-64. Nine to thirteen minutes. No environment variables are required; `STELLAR_NETWORK` defaults to `testnet`. The script prints the contract ids and transaction hashes it produced.
 
 ## Before committing
 

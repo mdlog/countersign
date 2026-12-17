@@ -8,7 +8,7 @@ jobs:
     name: format, lints, tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install the pinned toolchain
         run: rustup show
       - run: ./scripts/check.sh
@@ -17,7 +17,7 @@ jobs:
     name: a naive rebuild is fooled, the tool is not
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install the pinned toolchain
         run: rustup show
       - run: ./scripts/prove-cache-refusal.sh
@@ -26,7 +26,7 @@ jobs:
     name: the deployed contracts rebuilt, and the whole flow on testnet, from a clean machine
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0   # the contracts in the README were built from an earlier commit
       - name: Install the pinned toolchain

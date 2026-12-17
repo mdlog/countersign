@@ -19,7 +19,7 @@
 # Then the same again with the finished wasm left out of the archive, to show
 # that "ignore wasm files that were there before the build" does not stop it.
 #
-# Needs: cargo, docker, git. Takes about three minutes.
+# Needs: cargo, docker, git. Takes three to six minutes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

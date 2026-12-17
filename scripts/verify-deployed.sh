@@ -7,7 +7,7 @@
 # the network; sends nothing and needs no account.
 #
 # Needs: cargo, stellar (CLI 30.0.1), docker, git with this repository's
-# history. Takes about three minutes.
+# history. Takes one to three minutes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

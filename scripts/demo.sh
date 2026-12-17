@@ -12,9 +12,9 @@
 #      verifiers have reproduced it, then accepted, deposits intact.
 #   6. Pay to keep both contracts on the ledger for about 180 days.
 #
-# Needs: cargo, stellar (CLI 30.x), docker, git, curl. Takes eight to ten
-# minutes, most of it compiling inside the container. Keys are generated into
-# a temporary directory of their own; your Stellar identities are not touched.
+# Needs: cargo, stellar (CLI 30.x), docker, git, curl. Takes nine to thirteen
+# minutes, most of it compiling inside the container. Keys are generated into a
+# temporary directory of their own; your Stellar identities are not touched.
 #
 # Both verifiers run on this one machine here. That shows the mechanism, not
 # independence: independent verifiers are different people's machines.
