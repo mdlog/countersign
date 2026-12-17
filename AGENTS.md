@@ -25,7 +25,7 @@ Formatting, clippy with warnings as errors, and every test, including the vault 
 - `contracts/vault`: example contract using the guard. Feature `v2` builds the next version.
 - `cli`: the `stellar-countersign` plugin. `src/lib.rs` and its modules are everything that can be tested without a network or Docker; `src/main.rs` is the rest.
 - `fixtures`: small wasm files and shared test vectors. `fixtures/rebuild.sh` regenerates the wasm files.
-- `scripts`: `demo.sh`, `check.sh`, `prove-cache-refusal.sh`, `measure.sh`.
+- `scripts`: `demo.sh`, `check.sh`, `verify-deployed.sh`, `prove-cache-refusal.sh`, `measure.sh`.
 
 ## Rules of the code
 

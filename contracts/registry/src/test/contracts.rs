@@ -4,7 +4,10 @@
 
 use countersign_interface::{ContractTally, Error, Outcome, Tally};
 use soroban_sdk::testutils::Address as _;
-use soroban_sdk::{vec, Address, BytesN, Env, IntoVal, Symbol};
+use soroban_sdk::{
+    contract, contractimpl, vec, Address, BytesN, ContractExecutable, ContractExecutableRef, Env,
+    IntoVal, String, Symbol,
+};
 
 use super::{recipe, Fixture};
 
@@ -89,6 +92,56 @@ fn after_an_upgrade_the_tally_is_about_the_new_code() {
             },
         }
     );
+}
+
+/// Owns a named reference to a wasm, and deploys contracts that run whatever
+/// the reference points at (Protocol 28, CAP-85).
+#[contract]
+struct Fleet;
+
+#[contractimpl]
+impl Fleet {
+    pub fn publish(env: Env, name: String, wasm_hash: BytesN<32>) {
+        env.executable_refs().set(&name, &wasm_hash);
+    }
+
+    pub fn launch(env: Env, name: String) -> Address {
+        env.deployer()
+            .with_current_contract([0u8; 32])
+            .deploy_contract(
+                ContractExecutable::ExternalRef(ContractExecutableRef {
+                    owner: env.current_contract_address(),
+                    tag: name,
+                }),
+                (),
+            )
+    }
+}
+
+/// The owner changes one entry and the member runs other code, without the
+/// member being called or touched. The tally has to follow.
+#[test]
+fn the_tally_of_a_contract_run_by_reference_follows_the_reference() {
+    let f = Fixture::new();
+    f.env.mock_all_auths();
+    let v1 = upload(&f.env, PROBE_V1);
+    let v2 = upload(&f.env, PROBE_V2);
+    let fleet = FleetClient::new(&f.env, &f.env.register(Fleet, ()));
+    let name = String::from_str(&f.env, "probe");
+    fleet.publish(&name, &v1);
+    let member = fleet.launch(&name);
+    let verifier = Address::generate(&f.env);
+    let recipe_id = f.client().propose(&recipe(&f.env, 1));
+    f.client()
+        .attest(&verifier, &v1, &recipe_id, &Outcome::Reproduced);
+    let named = vec![&f.env, verifier];
+    let before = f.client().tally_contract(&member, &named);
+    assert_eq!((before.wasm_hash, before.tally.confirmations), (v1, 1));
+
+    fleet.publish(&name, &v2);
+
+    let after = f.client().tally_contract(&member, &named);
+    assert_eq!((after.wasm_hash, after.tally.confirmations), (v2, 0));
 }
 
 #[test]

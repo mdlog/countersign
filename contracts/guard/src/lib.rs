@@ -139,6 +139,11 @@ pub fn require_verified_contract(env: &Env, contract: &Address) {
 /// policy's verifiers have reproduced it.
 ///
 /// The guard does not check who is asking. Do that first.
+///
+/// It only judges upgrades that come through here. Give the contract no other
+/// way to change its code, and deploy it from a wasm hash: a contract deployed
+/// from an external reference (`ContractExecutable::ExternalRef`) gets new code
+/// whenever the reference's owner says so, and is not asked.
 pub fn upgrade(env: &Env, new_wasm_hash: &BytesN<32>) {
     require_verified_wasm(env, new_wasm_hash);
     env.deployer()

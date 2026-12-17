@@ -53,8 +53,9 @@ What the demo does, in order: builds the registry and the vault from a source ar
 Other commands:
 
 ```sh
-./scripts/check.sh                 # format, lints as errors, all 200 tests
+./scripts/check.sh                 # format, lints as errors, all 201 tests
 ./scripts/prove-cache-refusal.sh   # see "A rebuild is not automatically a build from source"
+./scripts/verify-deployed.sh       # rebuild the contracts deployed below and compare them with the ledger
 ./scripts/measure.sh               # the cost table below, measured again on testnet
 ```
 
@@ -98,7 +99,13 @@ The first answers two confirmations, the second two objections. A refused upgrad
 
 ### From this repository to the deployed code
 
-The registry and the vault above run code built from commit `4f3a3c5`. To check that yourself, pack that commit, and let the tool rebuild it and compare with what the ledger holds:
+The registry and the vault above run code built from commit `4f3a3c5`. To check that on your own machine, with no account and nothing sent to the network:
+
+```sh
+./scripts/verify-deployed.sh
+```
+
+It packs that commit, lets the tool rebuild both contracts and compares them with what the ledger holds. By hand, the same thing is:
 
 ```sh
 cargo install --locked --path cli     # puts stellar-countersign on the PATH; the Stellar CLI finds it as a plugin
@@ -114,7 +121,7 @@ Each prints `REPRODUCED` and exits 0. The archive's SHA-256 is `ba0a5ded2e71f837
 | | |
 |---|---|
 | Works, and the demo exercises it on testnet | Recipes and statements in the registry; tallies for a wasm and for a live contract; the guard's refusal and acceptance; building, verifying and attesting with the tool; objections. |
-| Works, covered by tests only | A statement being retracted or replaced; `renew`; the guard's separate error for "enough confirmations but someone objects" (5807); policies of up to 16 verifiers; refusal of malformed recipes. |
+| Works, covered by tests only | A statement being retracted or replaced; `renew`; the guard's separate error for "enough confirmations but someone objects" (5807); policies of up to 16 verifiers; refusal of malformed recipes; a tally that follows an external reference when its owner changes it; a statement past its lifetime that still counts. |
 | Simulated in the demo | Independence. Both verifiers run on the one machine. Independent verifiers are different people's machines; nothing here makes two accounts independent. |
 | Not done | A recipe with its own build command (`bldarg`) is stored but the tool will not rebuild it: it replays `stellar contract build` only. `.zip` archives. Any web page. Mainnet. A public download link (`source_uri`) in this deployment's recipes: the archive is `git archive` of the commit above. |
 | Not tested | A rebuild on a second machine: every rebuild so far ran on one x86-64 Linux host, in different directories. Rebuilding on an ARM machine (the image is pinned to its linux/amd64 build). Docker that runs containers as root. |
@@ -128,6 +135,14 @@ The guard fails closed. A missing or retracted statement counts as silence, and 
 Statements do not lapse. Each is written for the longest the network allows (about 180 days) and anyone can call `renew` to extend it. After that the entry is archived, not erased: a transaction that reads it has to pay to restore it, and then reads what it said ([CAP-66](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0066.md)). So an objection cannot be waited out, and a verifier who no longer stands by a confirmation has to retract it.
 
 Callers pay for their own entries and nothing else. The registry does not extend its own lifetime at its callers' expense; whoever depends on it keeps it alive with `stellar contract extend`, as with any contract. The demo's last step does exactly that. On testnet on 2026-12-16, keeping the registry's code (15,827 bytes) alive for the longest the network allows cost 111.90 XLM, and its instance 0.11 XLM (transactions `b95a2694db6e26cd58c653fd1e0e2b30dbc1aad341e408804c88f5c1c6f4d2a7` and `3f6f4bdbd43152502f6afabef9891a689c87d3d26483cbb8931a0f66fdd28c83`). That is the registry's real running cost, and nobody is assigned to pay it: this deployment lives until about June 2027 and then needs someone who cares.
+
+The guard judges only the upgrades that go through it. A contract deployed from an external reference (Protocol 28, [CAP-85](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0085.md)) gets new code whenever the reference's owner changes one ledger entry; the contract is not called, so a guard inside it never runs. Deploy a guarded contract from a wasm hash, as the demo does, and give it no other function that changes its code. You can see which kind a contract is: this prints `{"wasm":"389c..."}` for the vault above, and something else for a contract run by reference (it needs `jq`).
+
+```sh
+stellar ledger entry fetch contract-data --contract CC47PXJ7YB7X6UCXXY63XNM66SBXX3YRZQ2HFMR3AMZJQU6JZB2AO5K5 --instance --network testnet | jq -c '.. | .executable? // empty'
+```
+
+Asking about such a contract from outside works: `tally_contract` follows the reference and answers for the wasm the contract runs at that moment.
 
 ## A rebuild is not automatically a build from source
 
@@ -175,15 +190,16 @@ Countersign makes the opposite choice on those two points, for one reason: a con
 
 Others in the same area:
 
-- Hosted services that rebuild and keep results off the ledger: [soroverify-verifier](https://github.com/soroverify/soroverify-verifier) (signs each verifier's result, so a record can be checked without trusting its database), [57blocks/soroban-verification-service](https://github.com/57blocks/soroban-verification-service) (aggregates across a list of trusted verifiers through an API), [bleu/scf-contract-source-verification](https://github.com/bleu/scf-contract-source-verification), [SourceProof](https://github.com/shilpachittara/SourceProof), [stellar-scan-verify](https://github.com/coredevdave-cmd/stellar-scan-verify), and StellarExpert's validation. Any of them could write its results into this registry.
+- Hosted services that rebuild and keep results off the ledger: [soroverify-verifier](https://github.com/soroverify/soroverify-verifier) (signs each verifier's result, so a record can be checked without trusting its database), [57blocks/soroban-verification-service](https://github.com/57blocks/soroban-verification-service) (aggregates across a list of trusted verifiers through an API), [bleu/scf-contract-source-verification](https://github.com/bleu/scf-contract-source-verification), [soroban-source-verify](https://github.com/fastaitop/soroban-source-verify) (rebuilds, with a mode that asks several verifiers), [SourceProof](https://github.com/shilpachittara/SourceProof), [stellar-scan-verify](https://github.com/coredevdave-cmd/stellar-scan-verify), and StellarExpert's validation. Any of them could write its results into this registry.
 - SDF's experimental [verify plugin](https://github.com/stellar-experimental/stellar-contract-verify-plugin) rebuilds locally; [contract-verifications](https://github.com/stellar-experimental/contract-verifications) keeps daily results as files in a repository.
 - On the ledger: [soroban-verify](https://github.com/eogenyi23-creator/soroban-verify) records a claim about where a wasm came from, under an admin who can revoke it, and does not rebuild. [REPORT-CARD](https://github.com/Hovibby/REPORT-CARD) folds audit attestations, static analysis and a source check into one A-to-F grade that a contract can read; auditors are admitted by a council.
+- Several tools are called an upgrade guard: [soroban-upgrade-guard](https://github.com/devOgazi/soroban-upgrade-guard), [stellar-upgrade-guard](https://github.com/dfbustosus/stellar-upgrade-guard) and [UpgradeGuard](https://github.com/UpgradeGuardd/UpgradeGuard) compare the old and new wasm's interface or storage layout before an upgrade, off the ledger; [Soroban-guard](https://github.com/SoroForge/Soroban-guard) puts a delay and a council's approval in front of one. They ask whether the new code is compatible, or who agreed to it. None asks whether it was built from its source, and they would work alongside this.
 - soroverify's README names a project called SoroSeal as offering "on-chain certification" at deploy time. I could not find its code or site, so I cannot compare.
 - "Stellar Registry" is a registry of published packages. This project's registry contract is a different thing with an unluckily similar name.
 
 Why there is no "verified" badge to paste into a page: a badge that was true last week is the problem described at the top. `stellar countersign status` asks the ledger each time.
 
-How this list was made, on 2026-12-16. GitHub CLI: `gh search repos "sep-58"`, `gh search repos soroban "source verification"`, `gh search repos soroban "reproducible build" registry`, `gh search repos stellar contract "verified source"`, `gh search repos soroseal`, `gh search repos soroban attestation registry wasm`, `gh search code "bldimg" "source_sha256"`, `gh search code "tally_contract" soroban`, `gh search code "verify_source" soroban`, `gh search code "update_current_contract_wasm" "reproduc"`. Web search: "SoroSeal Soroban deterministic builds on-chain certification contract verification Stellar" and "Soroban contract refuse upgrade unless wasm source verified on-chain registry verifiers attest reproducible build". Then the README of each project named above, the proposal's architecture document, and the four code-search hits whose file names suggested a gate on upgrades (they describe checks in CI and in deploy scripts, multi-signature approvals, and a pinned code hash; the other hits were not read). None of what was read has a contract refuse an upgrade on verifiers' rebuild results. A search finds what is public and indexed; it cannot show that nobody has built this.
+How this list was made, on 2026-12-16 and 17. GitHub CLI: `gh search repos "sep-58"`, `gh search repos soroban "source verification"`, `gh search repos soroban "reproducible build" registry`, `gh search repos stellar contract "verified source"`, `gh search repos soroseal`, `gh search repos soroban attestation registry wasm`, `gh search repos soroban upgrade guard`, `gh search code "bldimg" "source_sha256"`, `gh search code "tally_contract" soroban`, `gh search code "verify_source" soroban`, `gh search code "update_current_contract_wasm" "reproduc"`. Web search: "SoroSeal Soroban deterministic builds on-chain certification contract verification Stellar" and "Soroban contract refuse upgrade unless wasm source verified on-chain registry verifiers attest reproducible build". Then the README of each project named above, the proposal's architecture document, and the four code-search hits whose file names suggested a gate on upgrades (they describe checks in CI and in deploy scripts, multi-signature approvals, and a pinned code hash; the other hits were not read). None of what was read has a contract refuse an upgrade on verifiers' rebuild results. A search finds what is public and indexed; it cannot show that nobody has built this.
 
 ## Claims, and what shows each one
 

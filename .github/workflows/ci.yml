@@ -23,10 +23,12 @@ jobs:
       - run: ./scripts/prove-cache-refusal.sh
 
   demo:
-    name: the whole flow on testnet, from a clean machine
+    name: the deployed contracts rebuilt, and the whole flow on testnet, from a clean machine
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the contracts in the README were built from an earlier commit
       - name: Install the pinned toolchain
         run: rustup show
       - name: Take the Stellar CLI out of the pinned image
@@ -38,4 +40,5 @@ jobs:
           docker rm "$id"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/stellar" --version
+      - run: ./scripts/verify-deployed.sh
       - run: ./scripts/demo.sh
