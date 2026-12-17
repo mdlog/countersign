@@ -1,7 +1,7 @@
 use countersign_interface::{Outcome, Recipe, RegistryClient, MAX_VERIFIERS};
 use countersign_registry::RegistryContract;
 use proptest::prelude::*;
-use soroban_sdk::testutils::{Address as _, EnvTestConfig};
+use soroban_sdk::testutils::{Address as _, EnvTestConfig, Ledger as _};
 use soroban_sdk::{contract, contractimpl, vec, Address, BytesN, Env, Error, String, Vec};
 use std::vec::Vec as StdVec;
 
@@ -356,6 +356,44 @@ fn confirmations_split_across_two_recipes_do_not_add_up() {
         refused(s.host().try_check_wasm(&s.wasm(1))),
         GuardError::NotVerified
     );
+}
+
+/// A statement nobody renews is archived, not erased: the network does not let
+/// a transaction read an archived entry as absent, only restore it and read
+/// what it says. The SDK's test environment does the same. So nobody can wait
+/// until an objection has gone away.
+#[test]
+fn an_objection_left_past_its_lifetime_still_refuses_a_wasm() {
+    let s = Scene::new(3, 1);
+    s.trust(&[0, 1, 2], 2);
+    let wasm = s.wasm(1);
+    s.reproduced(0, &wasm, 0);
+    s.reproduced(1, &wasm, 0);
+    s.mismatch(2, &wasm, 0);
+    let longest = s.env.storage().max_ttl();
+
+    s.env
+        .ledger()
+        .with_mut(|ledger| ledger.sequence_number += longest + 1);
+
+    assert_eq!(refused(s.host().try_check_wasm(&wasm)), GuardError::Opposed);
+}
+
+/// The other side of the same rule: a confirmation does not lapse either. A
+/// verifier who no longer stands by one has to retract it.
+#[test]
+fn a_confirmation_left_past_its_lifetime_still_counts() {
+    let s = Scene::new(1, 1);
+    s.trust(&[0], 1);
+    let wasm = s.wasm(1);
+    s.reproduced(0, &wasm, 0);
+    let longest = s.env.storage().max_ttl();
+
+    s.env
+        .ledger()
+        .with_mut(|ledger| ledger.sequence_number += longest + 1);
+
+    s.host().check_wasm(&wasm);
 }
 
 #[test]

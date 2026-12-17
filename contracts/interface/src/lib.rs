@@ -166,7 +166,8 @@ pub trait Registry {
     fn statement(env: Env, verifier: Address, wasm_hash: BytesN<32>) -> Option<Statement>;
 
     /// Keep a statement and its recipe alive for the longest the network
-    /// allows. Anyone may call this.
+    /// allows. Anyone may call this. A statement nobody renews is archived,
+    /// not erased: reading it costs a restore, and it says what it said.
     fn renew(env: Env, verifier: Address, wasm_hash: BytesN<32>) -> Result<(), Error>;
 
     /// What the named verifiers currently say about `wasm_hash`.

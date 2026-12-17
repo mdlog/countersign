@@ -23,7 +23,7 @@ So a "verified" mark describes the code that was checked. The contract can be up
 | Part | What it does |
 |---|---|
 | `contracts/registry` | Stores build recipes (the SEP-58 fields) and, per verifier and wasm, one statement: "I followed recipe R and got this wasm" or "I followed recipe R and got a different one". No owner, no admin, no upgrade function. Answers `tally(wasm, verifiers)` and `tally_contract(contract, verifiers)` for whichever verifiers the caller names. |
-| `contracts/guard` | A library for contract authors. A contract stores a policy (registry, verifiers, how many must agree) and calls `guard::upgrade(new_wasm_hash)` instead of upgrading directly. The upgrade happens only if enough of its verifiers reproduced that wasm from one recipe and none of them got something else. |
+| `contracts/guard` | A library for contract authors. A contract stores a policy (registry, verifiers, how many must agree) and calls `guard::upgrade(new_wasm_hash)` instead of upgrading directly. The upgrade happens only if enough of its verifiers reproduced that wasm from one recipe and none of them got something else from that recipe. |
 | `contracts/vault` | A small example contract that holds deposits and upgrades through the guard. |
 | `cli` (`stellar countersign`) | A Stellar CLI plugin for verifiers and authors. `build` builds from a source archive in a pinned image and records the recipe in the wasm. `verify` rebuilds a wasm from its recipe, compares, and with `--attest` records the result. `status` asks the registry what your verifiers say. `recipe` prints what a wasm records. |
 | `crates/sep58` | The SEP-58 field formats as plain matchers, shared by the contract and the tool. |
@@ -38,14 +38,22 @@ One command, from a fresh clone:
 ./scripts/demo.sh
 ```
 
-It needs `cargo`, `stellar` (CLI 30.0.1), `docker`, `git` and `curl` on a Linux x86-64 machine, and takes eight to ten minutes, most of it compiling inside the container. It uses throwaway testnet accounts kept in a temporary directory; your own Stellar identities are not touched. No environment variables are required. `STELLAR_NETWORK` (default `testnet`) may be set.
+It needs `cargo` (through rustup, which picks up the pinned toolchain), a C linker, `stellar` (CLI 30.0.1), `docker`, `git` and `curl` on a Linux x86-64 machine, and takes eight to ten minutes, most of it compiling inside the container. It uses throwaway testnet accounts kept in a temporary directory; your own Stellar identities are not touched. No environment variables are required. `STELLAR_NETWORK` (default `testnet`) may be set.
 
-What it does, in order: builds the registry and the vault from a source archive in the pinned image; deploys both; has two verifiers rebuild and record what is deployed; tries to upgrade the vault to an impostor wasm that records the honest recipe but was built from altered source (refused, and both verifiers' rebuilds are recorded as objections); then upgrades to the honest next version (refused with zero and with one confirmation, accepted with two, deposit intact); and last, pays to keep both contracts on the ledger for about 180 days.
+If you do not have that version of the Stellar CLI, take it out of the pinned image the demo uses anyway:
+
+```sh
+id="$(docker create "$(grep -m1 '^IMAGE=' scripts/demo.sh | cut -d'"' -f2)")"
+mkdir -p ~/.local/bin && docker cp "$id:/usr/local/bin/stellar" ~/.local/bin/stellar && docker rm "$id"
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+What the demo does, in order: builds the registry and the vault from a source archive in the pinned image; deploys both; has two verifiers rebuild and record what is deployed; tries to upgrade the vault to an impostor wasm that records the honest recipe but was built from altered source (refused, and both verifiers' rebuilds are recorded as objections); then upgrades to the honest next version (refused with zero and with one confirmation, accepted with two, deposit intact); and last, pays to keep both contracts on the ledger for about 180 days.
 
 Other commands:
 
 ```sh
-./scripts/check.sh                 # format, lints as errors, all 195 tests
+./scripts/check.sh                 # format, lints as errors, all 200 tests
 ./scripts/prove-cache-refusal.sh   # see "A rebuild is not automatically a build from source"
 ./scripts/measure.sh               # the cost table below, measured again on testnet
 ```
@@ -115,7 +123,9 @@ Each prints `REPRODUCED` and exits 0. The archive's SHA-256 is `ba0a5ded2e71f837
 
 A confirmation says: this verifier ran the recipe's build, in the recipe's image, on the archive with the recipe's hash, and got this wasm, byte for byte. It does not say the source is safe, that the image is honest, or that the verifier is. Read the source; choose verifiers you have reason to believe; prefer several.
 
-The guard fails closed. A missing, expired or retracted statement counts as silence, and silence never passes. Statements live for the longest the network allows (about 180 days) and anyone can call `renew` to extend one.
+The guard fails closed. A missing or retracted statement counts as silence, and silence never passes. A mismatch about some other recipe for the same wasm is also silence about this one, not an objection.
+
+Statements do not lapse. Each is written for the longest the network allows (about 180 days) and anyone can call `renew` to extend it. After that the entry is archived, not erased: a transaction that reads it has to pay to restore it, and then reads what it said ([CAP-66](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0066.md)). So an objection cannot be waited out, and a verifier who no longer stands by a confirmation has to retract it.
 
 Callers pay for their own entries and nothing else. The registry does not extend its own lifetime at its callers' expense; whoever depends on it keeps it alive with `stellar contract extend`, as with any contract. The demo's last step does exactly that. On testnet on 2026-12-16, keeping the registry's code (15,827 bytes) alive for the longest the network allows cost 111.90 XLM, and its instance 0.11 XLM (transactions `b95a2694db6e26cd58c653fd1e0e2b30dbc1aad341e408804c88f5c1c6f4d2a7` and `3f6f4bdbd43152502f6afabef9891a689c87d3d26483cbb8931a0f66fdd28c83`). That is the registry's real running cost, and nobody is assigned to pay it: this deployment lives until about June 2027 and then needs someone who cares.
 
@@ -179,7 +189,7 @@ How this list was made, on 2026-12-16. GitHub CLI: `gh search repos "sep-58"`, `
 
 | Claim | Shown by | Judging line |
 |---|---|---|
-| A contract refuses an upgrade until its named verifiers reproduced the wasm, then accepts it | `./scripts/demo.sh` steps 5 and 6; on testnet above; `cargo test -p countersign-guard` (23 tests, one a 300-case property) | Working product, Innovation |
+| A contract refuses an upgrade until its named verifiers reproduced the wasm, then accepts it | `./scripts/demo.sh` steps 5 and 6; on testnet above; `cargo test -p countersign-guard` (25 tests, one a 300-case property) | Working product, Innovation |
 | A wasm that records an honest recipe but was built from altered source is caught, and the objections are on the ledger | `./scripts/demo.sh` step 5; the second `tally` call above | Working product |
 | The tally is what counting by hand gives, whatever the order of the verifiers | `cargo test -p countersign-registry tally` (property test against a slow model) | Code quality |
 | The recipe id the tool computes offline is the id the contract computes | `fixtures/recipe_ids.json`, read by a test on each side | Code quality |
