@@ -2,6 +2,8 @@
 
 An on-chain record of who rebuilt which Stellar contract from which source, and a guard that lets a contract refuse an upgrade until the verifiers it names have reproduced the new code.
 
+Who it is for: teams that run an upgradeable contract holding other people's money, who want users to see that an upgrade cannot be slipped past the verifiers they named; and the people who already rebuild contracts to check them, whose results no contract can read today. Nobody in either group has used it yet.
+
 Built for Stellar Hacks: Full Orbit (December 2026). Runs on testnet. Nothing here has been audited.
 
 ## The problem
