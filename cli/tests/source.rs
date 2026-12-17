@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 enum Entry<'a> {
     File(&'a str, &'a [u8]),
+    Executable(&'a str, &'a [u8]),
     Dir(&'a str),
     Symlink(&'a str, &'a str),
     Hardlink(&'a str, &'a str),
@@ -41,6 +42,12 @@ fn tar_bytes(entries: &[Entry]) -> Vec<u8> {
                     *data,
                 )
                 .unwrap(),
+            Entry::Executable(path, data) => {
+                let mut h = header(path, tar::EntryType::Regular, data.len() as u64);
+                h.set_mode(0o755);
+                h.set_cksum();
+                builder.append(&h, *data).unwrap()
+            }
             Entry::Dir(path) => builder
                 .append(&header(path, tar::EntryType::Directory, 0), &[][..])
                 .unwrap(),
@@ -368,6 +375,56 @@ fn an_archive_that_unpacks_to_more_than_the_limit_is_refused() {
 
     let roomy = Case::new();
     assert!(source::unpack_within(&archive, &roomy.out_dir(), 9000).is_ok());
+}
+
+// ----------------------------------------------- handing over to the build
+
+fn mode(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+/// The build image runs as a user of its own choosing. The official one runs
+/// as uid 1000, which is the uid of whoever runs this tool only by accident.
+#[test]
+fn a_build_running_as_any_user_can_write_everywhere_in_the_source() {
+    let case = Case::new();
+    let top = case
+        .unpack(
+            "a.tar.gz",
+            &[
+                Entry::Dir("src/"),
+                Entry::File("src/Cargo.toml", b"[package]"),
+                Entry::File("src/deep/er/lib.rs", b"//"),
+                Entry::Executable("src/configure", b"#!/bin/sh"),
+            ],
+        )
+        .unwrap();
+
+    source::open_to_any_user(&top).unwrap();
+
+    for directory in ["", "deep", "deep/er"] {
+        assert_eq!(mode(&top.join(directory)), 0o777, "{directory:?}");
+    }
+    assert_eq!(mode(&top.join("Cargo.toml")), 0o666);
+    assert_eq!(mode(&top.join("deep/er/lib.rs")), 0o666);
+    assert_eq!(mode(&top.join("configure")), 0o777);
+}
+
+#[test]
+fn opening_the_source_changes_nothing_a_link_points_to() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let case = Case::new();
+    let private = case.dir.path().join("private");
+    fs::write(&private, b"mine").unwrap();
+    fs::set_permissions(&private, fs::Permissions::from_mode(0o600)).unwrap();
+    let top = case.unpack("a.tar", &[Entry::File("src/a", b"a")]).unwrap();
+    std::os::unix::fs::symlink(&private, top.join("link")).unwrap();
+
+    source::open_to_any_user(&top).unwrap();
+
+    assert_eq!(mode(&private), 0o600);
 }
 
 // --------------------------------------------------------- what was built

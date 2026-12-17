@@ -433,6 +433,9 @@ fn run_build(
     source::check_hash(archive, recipe.source_sha256()).map_err(|e| e.to_string())?;
     let top = source::unpack(archive, work).map_err(|e| e.to_string())?;
     let before = source::wasm_files(&top).map_err(|e| e.to_string())?;
+    // `work` is a directory only this user can enter, so this opens the source
+    // to the container and to nobody else.
+    source::open_to_any_user(&top).map_err(|e| e.to_string())?;
 
     say(&format!("building in {}", recipe.bldimg()));
     let toolchain = toolchain(container, recipe.bldimg());
@@ -498,7 +501,7 @@ fn run_build(
     Ok(products)
 }
 
-/// Remove the working directory. A container that runs as root leaves files
+/// Remove the working directory. A build that ran as another user leaves files
 /// this user cannot delete; those are removed from inside a container.
 fn clean_up(container: &Container, bldimg: &str, dir: tempfile::TempDir) {
     if container.keep {
@@ -509,21 +512,8 @@ fn clean_up(container: &Container, bldimg: &str, dir: tempfile::TempDir) {
     if dir.close().is_ok() {
         return;
     }
-    let mount = format!("{}:/work", path.display());
     let _ = Command::new(&container.docker)
-        .args([
-            "run",
-            "--rm",
-            "--volume",
-            &mount,
-            "--entrypoint",
-            "find",
-            bldimg,
-            "/work",
-            "-mindepth",
-            "1",
-            "-delete",
-        ])
+        .args(replay::removal_arguments(bldimg, &path))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

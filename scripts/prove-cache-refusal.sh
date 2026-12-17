@@ -40,11 +40,17 @@ echo "working directory: $WORK"
 cargo install --quiet --locked --path cli --root "$WORK/tool" 2>"$WORK/tool.log" || fail "could not build the tool"
 TOOLCHAIN="$(docker run --rm --entrypoint rustup "$IMAGE" default | cut -d' ' -f1)"
 
+# The image builds as uid 1000, whoever runs this script. Let it write to the
+# source before a build, and let you read, pack and delete what it wrote after.
+# This changes permissions only; cargo goes by contents and modification times.
+open() { docker run --rm --user 0 --volume "$1:/source" --entrypoint chmod "$IMAGE" -R a+rwX /source; }
 # build <source dir> <log> [--meta ...]: the command from SEP-58, appendix A.
 build() {
   local dir="$1" log="$2"; shift 2
+  open "$dir"
   docker run --rm --volume "$dir:/source" --workdir /source --env "RUSTUP_TOOLCHAIN=$TOOLCHAIN" "$IMAGE" \
     contract build --locked --package=countersign-vault "$@" >"$log" 2>&1 || { tail -20 "$log" >&2; fail "build failed"; }
+  open "$dir"
 }
 # Make withdraw stop asking the account's owner to sign.
 alter() {

@@ -422,6 +422,34 @@ fn an_image_without_rustup_is_run_without_a_toolchain_override() {
     );
 }
 
+/// What the build wrote belongs to the image's user, in directories only that
+/// user may change. Neither the person running the tool nor the image's own
+/// user can be relied on to be allowed to delete it all; root in a container
+/// is.
+#[test]
+fn the_working_directory_is_emptied_as_root_whatever_user_the_image_runs_as() {
+    let arguments = replay::removal_arguments(IMAGE, Path::new("/tmp/countersign-x"));
+
+    assert_eq!(
+        arguments,
+        strings(&[
+            "run",
+            "--rm",
+            "--user",
+            "0",
+            "--volume",
+            "/tmp/countersign-x:/work",
+            "--entrypoint",
+            "find",
+            IMAGE,
+            "/work",
+            "-mindepth",
+            "1",
+            "-delete",
+        ])
+    );
+}
+
 // ------------------------------------------------- what the build wrote where
 
 /// Cargo leaves its own copy of the wasm somewhere under its build directory;

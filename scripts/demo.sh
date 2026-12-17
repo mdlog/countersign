@@ -104,11 +104,13 @@ ALTERED="$WORK/altered/countersign-src"
   || fail "the line to alter was not found exactly once"
 sed -i.orig '/^        to\.require_auth();$/d' "$ALTERED/contracts/vault/src/lib.rs"
 TOOLCHAIN="$(docker run --rm --entrypoint rustup "$IMAGE" default | cut -d' ' -f1)"
+chmod -R a+rwX "$ALTERED"     # the image builds as uid 1000, whoever runs this script
 docker run --rm --volume "$ALTERED:/source" --workdir /source --env "RUSTUP_TOOLCHAIN=$TOOLCHAIN" "$IMAGE" \
   contract build --features=v2 --locked --package=countersign-vault \
   --meta "bldimg=$IMAGE" --meta bldopt=--features=v2 --meta bldopt=--locked \
   --meta bldopt=--package=countersign-vault --meta "source_sha256=$(sha "$SOURCE")" \
   >"$WORK/impostor.log" 2>&1 || { tail -30 "$WORK/impostor.log" >&2; fail "impostor build failed"; }
+docker run --rm --user 0 --volume "$ALTERED:/source" --entrypoint chmod "$IMAGE" -R a+rwX /source   # so you can delete it
 IMPOSTOR_WASM="$ALTERED/target/wasm32v1-none/release/countersign_vault.wasm"
 echo "impostor  $(sha "$IMPOSTOR_WASM")"
 [ "$(stellar countersign recipe --wasm "$IMPOSTOR_WASM" | grep recipe_id)" = "$(stellar countersign recipe --wasm "$V2_WASM" | grep recipe_id)" ] \

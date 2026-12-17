@@ -58,6 +58,29 @@ pub fn docker_arguments(
     arguments
 }
 
+/// The arguments for `docker` that delete everything in `dir`, whoever owns
+/// it. Run as root, because what a build wrote belongs to the image's user.
+pub fn removal_arguments(bldimg: &str, dir: &Path) -> Vec<String> {
+    let volume = format!("{}:/work", dir.display());
+    [
+        "run",
+        "--rm",
+        "--user",
+        "0",
+        "--volume",
+        &volume,
+        "--entrypoint",
+        "find",
+        bldimg,
+        "/work",
+        "-mindepth",
+        "1",
+        "-delete",
+    ]
+    .map(str::to_string)
+    .to_vec()
+}
+
 /// Whether a wasm with these metadata entries was finished by the Stellar
 /// CLI. Cargo leaves its own copy of each wasm under its build directory;
 /// only the copy the CLI finishes carries the CLI's version.

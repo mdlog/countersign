@@ -265,6 +265,30 @@ pub fn unpack_within(archive: &Path, into: &Path, max_bytes: u64) -> Result<Path
     Ok(top)
 }
 
+/// Let any user read and write everything under `root`, so that the build
+/// works whatever user the image runs as. A container's user is matched by
+/// number against the files' owner; the official image runs as uid 1000, and
+/// the person running this tool need not be.
+///
+/// The caller keeps `root` inside a directory only they can enter. Links are
+/// not followed.
+pub fn open_to_any_user(root: &Path) -> Result<(), SourceError> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let found = fs::symlink_metadata(root).map_err(|e| io_error(root, e))?;
+    let kind = found.file_type();
+    if kind.is_dir() {
+        for entry in fs::read_dir(root).map_err(|e| io_error(root, e))? {
+            open_to_any_user(&entry.map_err(|e| io_error(root, e))?.path())?;
+        }
+    } else if !kind.is_file() {
+        return Ok(());
+    }
+    let runnable = kind.is_dir() || found.permissions().mode() & 0o111 != 0;
+    let mode = if runnable { 0o777 } else { 0o666 };
+    fs::set_permissions(root, fs::Permissions::from_mode(mode)).map_err(|e| io_error(root, e))
+}
+
 /// Every `.wasm` file under `root`, by path relative to it, with its
 /// SHA-256. Links are not followed.
 pub fn wasm_files(root: &Path) -> Result<BTreeMap<PathBuf, [u8; 32]>, SourceError> {
