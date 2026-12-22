@@ -143,7 +143,7 @@ VB="$(stellar keys public-key verifier-b)"
 VC="$(stellar keys public-key verifier-c)"
 REGISTRY="$(send stellar contract deploy --wasm "$REGISTRY_WASM" --source-account admin)"
 XLM="$(stellar contract id asset --asset native)"
-policy() { printf '{"notice":"%s","registry":"%s","threshold":2,"verifiers":[%s]}' "$NOTICE" "$REGISTRY" "$1"; }
+policy() { printf '{"notice":%s,"registry":"%s","threshold":2,"verifiers":[%s]}' "$NOTICE" "$REGISTRY" "$1"; }
 VAULT="$(send stellar contract deploy --wasm "$V1_WASM" --source-account admin -- --admin "$ADMIN" --token "$XLM" --policy "$(policy "\"$VA\",\"$VB\"")")"
 vault() { stellar contract invoke --id "$VAULT" --source-account admin "$@"; }
 echo "admin       $ADMIN"
