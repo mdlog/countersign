@@ -13,6 +13,9 @@ inputs:
   authors:
     description: Accounts whose requests to act on. Separated by spaces or new lines.
     default: ""
+  source-dir:
+    description: A directory of source archives named by their SHA-256, for recipes without a public link.
+    default: ""
   network:
     description: testnet or mainnet.
     default: testnet
@@ -44,6 +47,7 @@ runs:
         CONTRACTS: ${{ inputs.contracts }}
         AUTHORS: ${{ inputs.authors }}
         LOOK_BACK: ${{ inputs.look-back }}
+        SOURCE_DIR: ${{ inputs.source-dir }}
       run: |
         export PATH="$RUNNER_TEMP/countersign/bin:$PATH"
         export XDG_CONFIG_HOME="$(mktemp -d)"   # where the CLI keeps the key; gone after this step
@@ -53,4 +57,5 @@ runs:
         options=()
         for contract in $CONTRACTS; do options+=(--contract "$contract"); done
         for author in $AUTHORS; do options+=(--author "$author"); done
+        if [ -n "$SOURCE_DIR" ]; then options+=(--source-dir "$SOURCE_DIR"); fi
         stellar countersign watch --once --registry "$REGISTRY" --source-account verifier --look-back "$LOOK_BACK" "${options[@]}"

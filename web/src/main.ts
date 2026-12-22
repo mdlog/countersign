@@ -176,7 +176,7 @@ const why = h(
   h(
     "p",
     {},
-    `We counted what runs on mainnet, using a public collection of contract code as it was on ${day(survey.date)}. `,
+    `This was counted from a public collection of mainnet’s contract code as it was on ${day(survey.date)}. `,
     `${number(survey.contracts_changed)} contracts have been seen running more than one version of their code. `,
     `${survey.contracts_changed_with_recipe === 1 ? "Only one of them" : `Only ${survey.contracts_changed_with_recipe} of them`} ever ran a version that records everything needed to rebuild it. `,
     "For the rest, nothing on the ledger let the people using the contract check the new code against its source.",
@@ -185,7 +185,7 @@ const why = h(
     "p",
     {},
     "Countersign lets a contract refuse. It stores whose rebuilds it trusts, and will not run new code until enough of them got the same bytes. ",
-    outside(`${REPO}/blob/main/docs/mainnet-survey.md`, "How we counted"),
+    outside(`${REPO}/blob/main/docs/mainnet-survey.md`, "How this was counted"),
     ".",
   ),
 );

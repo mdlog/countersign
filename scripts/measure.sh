@@ -12,7 +12,7 @@
 # verified. The wasm files are built on this machine, without the container,
 # because only their cost matters here.
 #
-# Needs: cargo, stellar (CLI 30.x), python3. Takes about two minutes.
+# Needs: cargo, stellar (CLI 30.x), python3. Takes two to three minutes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export STELLAR_NETWORK="${STELLAR_NETWORK:-testnet}"
