@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { errorCode, isContractId, isVerified, toPolicy, toSaid } from "../src/ledger";
+import { errorCode, factsOf, isContractId, isVerified, toPolicy, toSaid } from "../src/ledger";
 import { strokes } from "../src/signature";
 import { hex, readWasm, unhex } from "../src/wasm";
 
@@ -27,6 +27,14 @@ describe("reading a wasm", () => {
     expect(readWasm(fixture("probe_v1.wasm")).canReplaceItself).toBe(true);
     const empty = Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0);
     expect(readWasm(empty)).toEqual({ recipe: null, canReplaceItself: false });
+  });
+
+  it("survives metadata that lies about its length", () => {
+    const name = [...new TextEncoder().encode("contractmetav0")];
+    const body = [name.length, ...name, 0, 0, 0, 0, 0, 0, 0, 99, 1, 2, 3, 4];
+    const wasm = Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 0, body.length, ...body);
+    expect(() => readWasm(wasm)).toThrow();
+    expect(factsOf(wasm)).toBeNull();
   });
 
   it("refuses bytes that are not wasm or are cut short, wherever they are cut", () => {
@@ -62,9 +70,9 @@ describe("what verifiers said", () => {
 
   it("applies the guard's own rule: enough confirmations and no objection", () => {
     const policy = toPolicy({ registry: "C", threshold: 2, verifiers: ["A", "B", "C"], notice: 60n });
-    expect(isVerified(policy, { confirmations: 2, objections: 0, silent: 1 })).toBe(true);
-    expect(isVerified(policy, { confirmations: 1, objections: 0, silent: 2 })).toBe(false);
-    expect(isVerified(policy, { confirmations: 2, objections: 1, silent: 0 })).toBe(false);
+    expect(isVerified(policy, { recipe: null, confirmations: 2, objections: 0, silent: 1 })).toBe(true);
+    expect(isVerified(policy, { recipe: null, confirmations: 1, objections: 0, silent: 2 })).toBe(false);
+    expect(isVerified(policy, { recipe: null, confirmations: 2, objections: 1, silent: 0 })).toBe(false);
   });
 
   it("reads a policy without a notice period as one that cannot be replaced", () => {

@@ -19,6 +19,9 @@ inputs:
   network:
     description: testnet or mainnet.
     default: testnet
+  rpc-url:
+    description: The RPC server to use. Needed for mainnet, where the Stellar CLI has none of its own.
+    default: ""
   look-back:
     description: How many ledgers back to look for requests. A day is about 17,280. Make it longer than the time between two runs.
     default: "34560"
@@ -42,7 +45,8 @@ runs:
       shell: bash
       env:
         STELLAR_SECRET_KEY: ${{ inputs.secret-key }}
-        STELLAR_NETWORK: ${{ inputs.network }}
+        NETWORK: ${{ inputs.network }}
+        RPC_URL: ${{ inputs.rpc-url }}
         REGISTRY: ${{ inputs.registry }}
         CONTRACTS: ${{ inputs.contracts }}
         AUTHORS: ${{ inputs.authors }}
@@ -54,7 +58,12 @@ runs:
         trap 'rm -rf "$XDG_CONFIG_HOME"' EXIT
         stellar keys add verifier >/dev/null
         unset STELLAR_SECRET_KEY
-        options=()
+        case "$NETWORK" in
+          testnet) passphrase="Test SDF Network ; September 2015"; url="${RPC_URL:-https://soroban-testnet.stellar.org}" ;;
+          mainnet) passphrase="Public Global Stellar Network ; September 2015"; url="${RPC_URL:?mainnet needs rpc-url}" ;;
+          *) echo "network must be testnet or mainnet, not $NETWORK" >&2; exit 1 ;;
+        esac
+        options=(--rpc-url "$url" --network-passphrase "$passphrase")
         for contract in $CONTRACTS; do options+=(--contract "$contract"); done
         for author in $AUTHORS; do options+=(--author "$author"); done
         if [ -n "$SOURCE_DIR" ]; then options+=(--source-dir "$SOURCE_DIR"); fi

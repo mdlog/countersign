@@ -109,8 +109,7 @@ impl Chain {
         self.fetch(&["--id", contract])
     }
 
-    /// What the ledger says about a contract: its code, and its guard policy.
-    pub fn contract(&self, id: &str) -> Result<policy::Contract, Failure> {
+    fn instance(&self, id: &str) -> Result<String, Failure> {
         let ran = self.run(&[
             "ledger",
             "entry",
@@ -120,38 +119,59 @@ impl Chain {
             id,
             "--instance",
         ])?;
-        policy::read(&ran.stdout).map_err(|failure| format!("{id}: {failure}"))
+        Ok(ran.stdout)
     }
 
-    pub fn latest_ledger(&self) -> Result<u32, Failure> {
-        let ran = self.run(&["ledger", "latest", "--output", "json"])?;
-        parsed(&ran, "ledger latest")?["sequence"]
-            .as_u64()
-            .and_then(|sequence| u32::try_from(sequence).ok())
-            .ok_or_else(|| "the Stellar CLI does not say what the latest ledger is".to_string())
+    /// What the ledger says about a contract: its code, and its guard policy.
+    pub fn contract(&self, id: &str) -> Result<policy::Contract, Failure> {
+        policy::read(&self.instance(id)?).map_err(|failure| format!("{id}: {failure}"))
+    }
+
+    /// The hash of the wasm a contract was given, if it has one of its own.
+    pub fn wasm_hash_of(&self, id: &str) -> Result<Option<String>, Failure> {
+        policy::wasm_hash(&self.instance(id)?).map_err(|failure| format!("{id}: {failure}"))
+    }
+
+    /// The oldest ledger the RPC server still has events of, and the latest.
+    pub fn ledgers(&self) -> Result<(u32, u32), Failure> {
+        let ran = self.run(&["network", "health", "--output", "json"])?;
+        let health = parsed(&ran, "network health")?;
+        let ledger = |name: &str| {
+            health[name]
+                .as_u64()
+                .and_then(|sequence| u32::try_from(sequence).ok())
+                .ok_or_else(|| format!("the RPC server does not say what its {name} is"))
+        };
+        Ok((ledger("oldestLedger")?, ledger("latestLedger")?))
     }
 
     /// The requests published through a registry from ledger `first` to
-    /// ledger `last`.
-    pub fn requests(&self, registry: &str, first: u32, last: u32) -> Result<Vec<Request>, Failure> {
+    /// ledger `last`: by `author`, or by anyone.
+    pub fn requests(
+        &self,
+        registry: &str,
+        author: Option<&str>,
+        first: u32,
+        last: u32,
+    ) -> Result<Vec<Request>, Failure> {
+        let topics = events::request_topics(author)?;
+        let size = PAGE.to_string();
         let mut found = Vec::new();
         for start in events::windows(first, last) {
-            let ran = self.run(&[
-                "events",
-                "--id",
-                registry,
-                "--topic",
-                REQUESTED,
-                "--start-ledger",
-                &start.to_string(),
-                "--count",
-                "1000",
-                "--output",
-                "json",
-            ])?;
-            for request in events::requests(&ran.stdout) {
-                if !found.contains(&request) {
-                    found.push(request);
+            let mut from = ("--start-ledger", start.to_string());
+            loop {
+                let ran = self.run(&[
+                    "events", "--id", registry, "--topic", &topics, from.0, &from.1, "--count",
+                    &size, "--output", "json",
+                ])?;
+                for request in events::requests(&ran.stdout) {
+                    if !found.contains(&request) {
+                        found.push(request);
+                    }
+                }
+                match events::next_page(&ran.stdout, PAGE) {
+                    Some(cursor) => from = ("--cursor", cursor),
+                    None => break,
                 }
             }
         }
@@ -159,9 +179,8 @@ impl Chain {
     }
 }
 
-/// The topics of the registry's `Requested` event: the symbol `requested`,
-/// then a wasm hash and an author, whichever they are.
-const REQUESTED: &str = "AAAADwAAAAlyZXF1ZXN0ZWQAAAA=,*,*";
+/// Events to ask for at a time.
+const PAGE: usize = 1000;
 
 pub fn words(command: &[&str]) -> Vec<String> {
     command.iter().map(|word| word.to_string()).collect()
@@ -221,9 +240,10 @@ pub fn invoke(
         contract.to_string(),
     ];
     all.extend(chain.flags(true));
-    if send {
-        all.push("--send=yes".to_string());
-    }
+    // Left to itself, the Stellar CLI signs and sends whenever a call would
+    // change something. Which contract is read here can be a stranger's
+    // choice, so a read must never turn into that.
+    all.push(if send { "--send=yes" } else { "--send=no" }.to_string());
     all.push("--".to_string());
     all.push(function.to_string());
     for (name, value) in arguments {

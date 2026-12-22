@@ -11,15 +11,10 @@ use crate::sandbox::Container;
 use crate::verify::{check, recorded_recipe, Source};
 use crate::{say, Failure, DONE, FAILED};
 use clap::Args;
-use countersign::events::is_address;
-use countersign::watching::{is_fair, is_work};
+use countersign::events::{is_address, Request};
+use countersign::watching::{is_fair, is_work, wait_after};
 use serde_json::json;
-use std::time::Duration;
-
-/// Tries at one wasm before it is left alone until the next start. A build
-/// that cannot be run today, because a download failed, may run tomorrow; one
-/// that never will should not be tried for ever.
-const TRIES: u32 = 3;
+use std::time::{Duration, Instant};
 
 #[derive(Args)]
 pub struct WatchArgs {
@@ -61,6 +56,13 @@ struct Task {
     recipe_id: Option<String>,
 }
 
+/// A task that is not done, and when to try it next.
+struct Waiting {
+    task: Task,
+    failures: u32,
+    again: Instant,
+}
+
 pub fn watch(args: WatchArgs) -> Result<u8, Failure> {
     if args.contracts.is_empty() && args.authors.is_empty() && !args.any_author {
         return Err("nothing to watch: name a --contract, an --author, or use --any-author".into());
@@ -71,42 +73,42 @@ pub fn watch(args: WatchArgs) -> Result<u8, Failure> {
     let verifier = args.chain.account_address()?;
     say(&format!("verifying as {verifier}"));
 
-    // Tasks not done yet, with how often each has failed; and those done since
-    // the start, because not every one of them leaves a statement to go by.
-    let mut waiting: Vec<(Task, u32)> = Vec::new();
+    // What is not done yet; and what was done since the start, because not
+    // everything that is done leaves a statement to go by.
+    let mut waiting: Vec<Waiting> = Vec::new();
     let mut done: Vec<Task> = Vec::new();
     let mut from = None;
     loop {
-        let mut looked = true;
-        match tasks(&args, &mut from) {
-            Err(failure) => {
-                say(&format!("error: {failure}"));
-                looked = false;
-            }
-            Ok(tasks) => {
-                for task in tasks {
-                    if !done.contains(&task) && !waiting.iter().any(|(known, _)| *known == task) {
-                        waiting.push((task, 0));
-                    }
-                }
+        let (tasks, looked) = tasks(&args, &mut from);
+        for task in tasks {
+            if !done.contains(&task) && !waiting.iter().any(|known| known.task == task) {
+                waiting.push(Waiting {
+                    task,
+                    failures: 0,
+                    again: Instant::now(),
+                });
             }
         }
         let mut unfinished = Vec::new();
-        for (task, mut failures) in std::mem::take(&mut waiting) {
-            if failures < TRIES {
-                let Err(failure) = work_on(&args, &verifier, &task) else {
-                    done.push(task);
-                    continue;
-                };
-                failures += 1;
-                say(&format!("error: {}: {failure}", task.wasm_hash));
-                println!(
-                    "{}",
-                    json!({ "wasm_hash": task.wasm_hash, "outcome": "not checked", "why": failure })
-                );
+        for mut next in std::mem::take(&mut waiting) {
+            if next.again > Instant::now() {
+                unfinished.push(next);
+                continue;
             }
-            // One that failed too often stays, so that it is not taken up again.
-            unfinished.push((task, failures));
+            let Err(failure) = work_on(&args, &verifier, &next.task) else {
+                done.push(next.task);
+                continue;
+            };
+            let wasm_hash = &next.task.wasm_hash;
+            say(&format!("error: {wasm_hash}: {failure}"));
+            println!(
+                "{}",
+                json!({ "wasm_hash": wasm_hash, "outcome": "not checked", "why": failure })
+            );
+            next.failures += 1;
+            next.again =
+                Instant::now() + Duration::from_secs(wait_after(next.failures, args.every));
+            unfinished.push(next);
         }
         waiting = unfinished;
         if args.once {
@@ -120,37 +122,69 @@ pub fn watch(args: WatchArgs) -> Result<u8, Failure> {
     }
 }
 
-/// What the ledger has for this verifier to look at. Requests are read from
-/// `from` on, and `from` moves up only once they have been read.
-fn tasks(args: &WatchArgs, from: &mut Option<u32>) -> Result<Vec<Task>, Failure> {
+/// What the ledger has for this verifier to look at, and whether everything
+/// could be read. What could not is reported and left for the next time; it
+/// does not hold up the rest.
+///
+/// Requests are read from `from` on, and `from` moves up only once they have
+/// all been read.
+fn tasks(args: &WatchArgs, from: &mut Option<u32>) -> (Vec<Task>, bool) {
     let mut tasks = Vec::new();
+    let mut looked = true;
+    let mut failed = |failure: Failure| {
+        say(&format!("error: {failure}"));
+        looked = false;
+    };
     for contract in &args.contracts {
-        match args.chain.contract(contract)?.wasm_hash {
-            Some(wasm_hash) => tasks.push(Task {
+        match args.chain.wasm_hash_of(contract) {
+            Ok(Some(wasm_hash)) => tasks.push(Task {
                 wasm_hash,
                 recipe_id: None,
             }),
-            None => say(&format!(
+            Ok(None) => say(&format!(
                 "note: {contract} does not run a wasm of its own; skipped"
             )),
+            Err(failure) => failed(failure),
         }
     }
     if args.any_author || !args.authors.is_empty() {
-        let latest = args.chain.latest_ledger()?;
-        let first = from.unwrap_or_else(|| latest.saturating_sub(args.look_back).max(1));
-        // Look at the newest ledgers again next time: a server can be behind
-        // another one, and what is already done is not done twice.
-        for request in args.chain.requests(&args.registry, first, latest)? {
-            if args.any_author || args.authors.contains(&request.author) {
-                tasks.push(Task {
-                    wasm_hash: request.wasm_hash,
-                    recipe_id: Some(request.recipe_id),
-                });
-            }
+        match requests(args, from) {
+            Ok(requests) => tasks.extend(requests.into_iter().map(|request| Task {
+                wasm_hash: request.wasm_hash,
+                recipe_id: Some(request.recipe_id),
+            })),
+            Err(failure) => failed(failure),
         }
-        *from = Some(latest.saturating_sub(100).max(first));
     }
-    Ok(tasks)
+    (tasks, looked)
+}
+
+fn requests(args: &WatchArgs, from: &mut Option<u32>) -> Result<Vec<Request>, Failure> {
+    let (oldest, latest) = args.chain.ledgers()?;
+    // A server with a long history forgets the start of it while it is being
+    // asked. One with a short history has not begun to forget.
+    let oldest = oldest.saturating_add((latest.saturating_sub(oldest) / 100).min(100));
+    let wanted = from.unwrap_or_else(|| latest.saturating_sub(args.look_back));
+    if from.is_none() && wanted < oldest {
+        say(&format!(
+            "note: the RPC server only has requests since ledger {oldest}"
+        ));
+    }
+    let first = wanted.max(oldest);
+    let mut found = Vec::new();
+    if args.any_author {
+        found = args.chain.requests(&args.registry, None, first, latest)?;
+    }
+    for author in &args.authors {
+        found.extend(
+            args.chain
+                .requests(&args.registry, Some(author), first, latest)?,
+        );
+    }
+    // Look at the newest ledgers again next time: a server can be behind
+    // another one, and what is already done is not done twice.
+    *from = Some(latest.saturating_sub(100));
+    Ok(found)
 }
 
 /// Check one wasm and record the result, unless this verifier already has a

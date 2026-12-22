@@ -67,9 +67,14 @@ pub fn exec_arguments(
     container: &str,
     toolchain: Option<&str>,
     offline: bool,
+    workdir: Option<&str>,
     command: &[String],
 ) -> Vec<String> {
     let mut arguments = vec!["exec".to_string()];
+    if let Some(workdir) = workdir {
+        arguments.push("--workdir".to_string());
+        arguments.push(workdir.to_string());
+    }
     if let Some(toolchain) = toolchain {
         arguments.push("--env".to_string());
         arguments.push(format!("RUSTUP_TOOLCHAIN={toolchain}"));
@@ -131,20 +136,39 @@ fn cargo(recipe: &Recipe, arguments: &[&str]) -> Vec<String> {
 }
 
 /// The command that asks the image's cargo where the recipe's build will
-/// write. Nothing from the source is compiled or run by this.
+/// write. Nothing is compiled, but a configuration in the source is read,
+/// because it can move those places.
 pub fn metadata_command(recipe: &Recipe) -> Vec<String> {
     cargo(recipe, &["metadata", "--format-version", "1", "--no-deps"])
 }
 
-/// The command that downloads what the source depends on, so that the build
-/// itself can do without a network. Compiles nothing.
+/// The command that downloads what the source depends on, so that everything
+/// after it can do without a network.
+///
+/// It has to be run from [`FETCH_FROM`]. Cargo reads its configuration from
+/// the directory it is started in, and a configuration can name programs that
+/// cargo runs even to download something. Started elsewhere, it never sees the
+/// one in the archive, so nothing from the archive runs.
 pub fn fetch_command(recipe: &Recipe) -> Vec<String> {
-    if recipe.bldopt().iter().any(|option| option == "--locked") {
-        cargo(recipe, &["fetch", "--locked"])
+    let manifest = manifest_path(recipe).unwrap_or("Cargo.toml");
+    let manifest = if manifest.starts_with('/') {
+        manifest.to_string()
     } else {
-        cargo(recipe, &["fetch"])
+        format!("{MOUNT}/{manifest}")
+    };
+    let mut command = vec!["cargo".to_string(), "fetch".to_string()];
+    if recipe.bldopt().iter().any(|option| option == "--locked") {
+        command.push("--locked".to_string());
     }
+    command.push(format!("--manifest-path={manifest}"));
+    command
 }
+
+/// A directory that is not in the source, nor above it with a configuration.
+pub const FETCH_FROM: &str = "/";
+
+/// Where cargo, started in the source directory, looks for a configuration.
+pub const CARGO_CONFIGURATIONS: [&str; 2] = [".cargo/config.toml", ".cargo/config"];
 
 fn parse(metadata: &str) -> Result<serde_json::Value, String> {
     serde_json::from_str(metadata).map_err(|e| format!("cargo's answer is not JSON: {e}"))

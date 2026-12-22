@@ -177,6 +177,72 @@ fn a_long_stretch_of_ledgers_is_asked_about_in_parts() {
     assert_eq!(events::windows(200, 100), Vec::<u32>::new());
 }
 
+/// Leaving the author to the server is what keeps a stranger's thousand
+/// requests from pushing a followed author's off the page.
+#[test]
+fn requests_can_be_asked_for_by_author() {
+    assert_eq!(
+        events::request_topics(None).unwrap(),
+        "AAAADwAAAAlyZXF1ZXN0ZWQAAAA=,*,*"
+    );
+    let filter = events::request_topics(Some(A)).unwrap();
+    let author = filter
+        .strip_prefix("AAAADwAAAAlyZXF1ZXN0ZWQAAAA=,*,")
+        .unwrap();
+    use stellar_xdr::{Limits, ReadXdr, ScVal};
+    let ScVal::Address(address) = ScVal::from_xdr_base64(author, Limits::none()).unwrap() else {
+        panic!("not an address");
+    };
+    assert_eq!(address.to_string(), A);
+    assert!(events::request_topics(Some("G,*")).is_err());
+}
+
+#[test]
+fn a_full_page_of_events_is_followed_by_the_next() {
+    let printed = [requested(5, A, "aa"), requested(9, B, "bb")].join("\n");
+    assert_eq!(events::next_page(&printed, 2).as_deref(), Some("9-0"));
+    assert_eq!(events::next_page(&printed, 3), None);
+    assert_eq!(events::next_page("No events", 1), None);
+}
+
+/// The same verifiers at another registry are worth nothing: that registry
+/// can say whatever its author likes in their name.
+#[test]
+fn an_announced_change_of_registry_or_notice_is_said_out_loud() {
+    let now = Policy {
+        notice: Some(604_800),
+        registry: REGISTRY.to_string(),
+        threshold: 1,
+        verifiers: vec![A.to_string()],
+    };
+    let next = Policy {
+        notice: Some(1),
+        registry: "CSOMEOTHER".to_string(),
+        ..now.clone()
+    };
+
+    let changes = now.changes(&next);
+
+    assert_eq!(changes.len(), 2, "{changes:?}");
+    assert!(changes[0].contains("ANOTHER REGISTRY, CSOMEOTHER"));
+    assert!(changes[1].contains("1 seconds"));
+    assert_eq!(now.changes(&now).len(), 1);
+    let fixed = Policy {
+        notice: None,
+        ..now.clone()
+    };
+    assert!(now.changes(&fixed)[0].contains("never be changed"));
+}
+
+/// A verifier needs only the code of a contract it watches. An odd policy
+/// must not keep it from checking.
+#[test]
+fn the_code_is_known_even_if_the_policy_cannot_be_read() {
+    let storage = serde_json::json!([{"key": {"symbol": "cs_policy"}, "val": {"u32": 1}}]);
+    let printed = entry(serde_json::json!({ "wasm": WASM }), storage);
+    assert_eq!(policy::wasm_hash(&printed).unwrap().as_deref(), Some(WASM));
+}
+
 // ------------------------------------------------- what a watcher acts on
 
 const RECIPE: &str = "1111111111111111111111111111111111111111111111111111111111111111";
@@ -217,4 +283,14 @@ fn a_mismatch_with_a_recipe_the_code_does_not_claim_is_not_an_objection() {
     for claimed in [Some(RECIPE), Some(OTHER), None] {
         assert!(watching::is_fair(true, RECIPE, claimed));
     }
+}
+
+#[test]
+fn a_check_that_could_not_be_made_is_tried_again_less_and_less_often() {
+    assert_eq!(
+        [1, 2, 3, 4].map(|failures| watching::wait_after(failures, 60)),
+        [60, 120, 240, 480]
+    );
+    assert_eq!(watching::wait_after(200, 60), 6 * 60 * 60);
+    assert_eq!(watching::wait_after(1, 0), 1);
 }

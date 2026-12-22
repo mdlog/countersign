@@ -368,8 +368,9 @@ fn only_the_default_command_is_one_this_tool_rebuilds() {
     assert!(!recipe(&["keys", "ls"], &[]).uses_default_command());
 }
 
-/// One container does the whole job: it is asked where the build will write,
-/// fetches the dependencies, loses its network, and builds.
+/// One container does the whole job: it fetches the
+/// dependencies, loses its network, is asked where the build will write, and
+/// builds.
 #[test]
 fn the_container_gets_the_source_at_slash_source_and_no_privileges() {
     let arguments = replay::start_arguments(IMAGE, Path::new("/tmp/src/vault-1.0"));
@@ -404,6 +405,7 @@ fn commands_run_with_the_images_own_toolchain_named() {
             "c0ffee",
             Some("1.100.1-x86_64-unknown-linux-gnu"),
             false,
+            None,
             &build
         ),
         strings(&[
@@ -422,8 +424,8 @@ fn commands_run_with_the_images_own_toolchain_named() {
 #[test]
 fn an_image_without_rustup_is_run_without_a_toolchain_override() {
     assert_eq!(
-        replay::exec_arguments("c0ffee", None, false, &strings(&["cargo", "fetch"])),
-        strings(&["exec", "c0ffee", "cargo", "fetch"])
+        replay::exec_arguments("c0ffee", None, false, Some("/"), &strings(&["cargo"])),
+        strings(&["exec", "--workdir", "/", "c0ffee", "cargo"])
     );
 }
 
@@ -432,7 +434,7 @@ fn an_image_without_rustup_is_run_without_a_toolchain_override() {
 #[test]
 fn a_build_without_a_network_tells_cargo_so() {
     assert_eq!(
-        replay::exec_arguments("c0ffee", None, true, &strings(&["stellar"])),
+        replay::exec_arguments("c0ffee", None, true, None, &strings(&["stellar"])),
         strings(&[
             "exec",
             "--env",
@@ -454,12 +456,12 @@ fn dependencies_are_fetched_for_the_recipes_manifest_and_lock_file() {
             "cargo",
             "fetch",
             "--locked",
-            "--manifest-path=contracts/foo/Cargo.toml"
+            "--manifest-path=/source/contracts/foo/Cargo.toml"
         ])
     );
     assert_eq!(
         replay::fetch_command(&recipe(&[], &["--package=foo"])),
-        strings(&["cargo", "fetch"])
+        strings(&["cargo", "fetch", "--manifest-path=/source/Cargo.toml"])
     );
 }
 

@@ -43,6 +43,8 @@ export interface VerifierSays {
 }
 
 export interface Tally {
+  /** The recipe the counts are about. Statements about others are not in them. */
+  recipe: string | null;
   confirmations: number;
   objections: number;
   silent: number;
@@ -59,9 +61,15 @@ export interface ContractReport {
   network: NetworkName;
   /** `null` for a contract that runs whatever a reference points at. */
   wasmHash: string | null;
+  /** `null` when the code could not be read. */
   facts: WasmFacts | null;
   policy: Policy | null;
   pending: { effectiveAt: bigint; policy: Policy } | null;
+  /**
+   * What the policy's verifiers say. `null` without a policy, and when the
+   * policy names a registry that does not run code this page knows: such a
+   * registry can put any words into any verifier's mouth.
+   */
   code: CodeReport | null;
   latestLedger: number;
 }
@@ -105,9 +113,35 @@ export function errorCode(text: string): number | null {
   return found ? Number(found[1]) : null;
 }
 
+/** The counts in a registry's answer. */
+export function toTally(value: Native): Tally {
+  return {
+    recipe: value.recipe_id ? hex(value.recipe_id as Uint8Array) : null,
+    confirmations: Number(value.confirmations),
+    objections: Number(value.objections),
+    silent: Number(value.silent),
+  };
+}
+
+/** What wasm says about itself, or `null` if it cannot be read. */
+export function factsOf(code: Uint8Array): WasmFacts | null {
+  try {
+    return readWasm(code);
+  } catch {
+    return null;
+  }
+}
+
 export class Ledger {
   readonly server: rpc.Server;
-  constructor(readonly network: NetworkName) {
+  /**
+   * @param registries Hashes of registry code this page trusts to count. The
+   * registry has no way to change its code, so the hash settles it.
+   */
+  constructor(
+    readonly network: NetworkName,
+    readonly registries: readonly string[],
+  ) {
     this.server = new rpc.Server(NETWORKS[network].url);
   }
 
@@ -139,14 +173,9 @@ export class Ledger {
       this.call(source, policy.registry, "tally", [wasm, xdr.ScVal.scvVec(policy.verifiers.map(address))]),
       ...policy.verifiers.map((id) => this.call(source, policy.registry, "statement", [address(id), wasm])),
     ]);
-    const counted = tally as Native;
     return {
       hash,
-      tally: {
-        confirmations: Number(counted.confirmations),
-        objections: Number(counted.objections),
-        silent: Number(counted.silent),
-      },
+      tally: toTally(tally as Native),
       says: policy.verifiers.map((verifier, index) => ({
         verifier,
         said: toSaid(statements[index] as Native | null),
@@ -154,13 +183,24 @@ export class Ledger {
     };
   }
 
-  async contract(id: string): Promise<ContractReport> {
+  /** The instance entry of a contract: which code it runs, and what it stores. */
+  private async instance(id: string) {
     const found = await this.server.getLedgerEntries(new Contract(id).getFootprint());
     const entry = found.entries[0]?.val;
-    if (entry?.type !== "contractData" || entry.contractData.val.type !== "scvContractInstance") {
-      throw new Problem(`There is no contract ${id} on ${this.network}.`);
-    }
-    const { executable, storage } = entry.contractData.val.instance;
+    if (entry?.type !== "contractData" || entry.contractData.val.type !== "scvContractInstance") return null;
+    return { latestLedger: found.latestLedger, instance: entry.contractData.val.instance };
+  }
+
+  /** Whether a contract is a registry whose code this page knows. */
+  private async isKnownRegistry(id: string): Promise<boolean> {
+    const executable = (await this.instance(id))?.instance.executable;
+    return executable?.type === "contractExecutableWasm" && this.registries.includes(hex(executable.wasmHash.value));
+  }
+
+  async contract(id: string): Promise<ContractReport> {
+    const found = await this.instance(id);
+    if (!found) throw new Problem(`There is no contract ${id} on ${this.network}.`);
+    const { executable, storage } = found.instance;
     const stored = (name: string): Native | null => {
       const item = storage?.find(({ key }) => key.type === "scvSymbol" && scValToNative(key) === name);
       return item ? (scValToNative(item.val) as Native) : null;
@@ -170,7 +210,7 @@ export class Ledger {
     const policy = current ? toPolicy(current) : null;
     const [facts, code] = await Promise.all([
       wasmHash ? this.facts(wasmHash) : null,
-      wasmHash && policy ? this.code(wasmHash, policy) : null,
+      wasmHash && policy && (await this.isKnownRegistry(policy.registry)) ? this.code(wasmHash, policy) : null,
     ]);
     return {
       id,
@@ -190,7 +230,7 @@ export class Ledger {
     const key = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: new xdr.Hash(unhex(hash)) }));
     const found = await this.server.getLedgerEntries(key);
     const entry = found.entries[0]?.val;
-    return entry?.type === "contractCode" ? readWasm(entry.contractCode.code) : null;
+    return entry?.type === "contractCode" ? factsOf(entry.contractCode.code) : null;
   }
 
   /** Ask the network what happens if `admin` upgrades `contract` to `hash`. */

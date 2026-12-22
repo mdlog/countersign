@@ -2,7 +2,7 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { h, svg } from "./dom";
 import type { CodeReport, ContractReport, NetworkName, VerifierSays } from "./ledger";
 import { HEIGHT, WIDTH, strokes } from "./signature";
-import { codeVerdict, policySentence, saidSentence, short, unguardedVerdict, type Verdict } from "./words";
+import { codeVerdict, isObjection, policyChanges, policySentence, saidSentence, short, strangeRegistryVerdict, unguardedVerdict, type Verdict } from "./words";
 
 const keyOf = (address: string): Uint8Array =>
   address.startsWith("G") ? StrKey.decodeEd25519PublicKey(address) : StrKey.decodeContract(address);
@@ -20,19 +20,22 @@ function signature(address: string, struck: boolean): SVGElement {
   return svg("svg", { viewBox: `0 0 ${WIDTH} ${HEIGHT}`, "aria-hidden": "true" }, ...parts);
 }
 
-function line({ verifier, said }: VerifierSays, network: NetworkName): HTMLElement {
+function line({ verifier, said }: VerifierSays, recipe: string | null, network: NetworkName): HTMLElement {
+  const objects = isObjection(said, recipe);
+  // Other bytes from another recipe says nothing about this one: no signature.
+  const signed = said.kind === "reproduced" || objects;
   return h(
     "li",
-    { class: `line ${said.kind}` },
-    h("div", { class: "sign" }, said.kind === "silent" ? null : signature(verifier, said.kind === "mismatch")),
+    { class: `line ${objects ? "mismatch" : signed ? "reproduced" : "silent"}` },
+    h("div", { class: "sign" }, signed && signature(verifier, objects)),
     outside(explorer(network, verifier.startsWith("G") ? "account" : "contract", verifier), short(verifier), "id"),
-    h("p", {}, saidSentence(said)),
+    h("p", {}, saidSentence(said, recipe)),
     said.kind !== "silent" && h("p", { class: "aside" }, `Recorded in ledger ${said.ledger.toLocaleString("en")}`),
   );
 }
 
 export function signatures(code: CodeReport, network: NetworkName): HTMLElement {
-  return h("ul", { class: "lines" }, ...code.says.map((says) => line(says, network)));
+  return h("ul", { class: "lines" }, ...code.says.map((says) => line(says, code.tally.recipe, network)));
 }
 
 export function verdict({ tone, title, detail }: Verdict, level: "h2" | "h3" = "h2"): HTMLElement {
@@ -58,7 +61,16 @@ function facts(report: ContractReport): HTMLElement {
           ),
         ]
       : []),
+    ...(report.policy
+      ? row("Asks registry", outside(explorer(report.network, "contract", report.policy.registry), report.policy.registry, "id"))
+      : []),
   );
+}
+
+function judge(report: ContractReport): Verdict {
+  const { policy, code } = report;
+  if (!policy || !report.wasmHash) return unguardedVerdict(report);
+  return code ? codeVerdict(policy, code.tally) : strangeRegistryVerdict(policy);
 }
 
 export function contractSheet(report: ContractReport): HTMLElement {
@@ -66,23 +78,26 @@ export function contractSheet(report: ContractReport): HTMLElement {
   return h(
     "article",
     { class: "sheet", "aria-label": `Contract ${report.id}` },
-    verdict(policy && code ? codeVerdict(policy, code.tally) : unguardedVerdict(report)),
-    facts(report),
-    code && signatures(code, report.network),
-    policy && h("p", { class: "rule" }, policySentence(policy)),
-    pending &&
+    verdict(judge(report)),
+    policy &&
+      pending &&
       h(
         "div",
         { class: "pending" },
-        h("h3", {}, "Other verifiers have been announced"),
+        h("h3", {}, "Another policy has been announced"),
         h(
           "p",
           {},
-          `From ${new Date(Number(pending.effectiveAt) * 1000).toLocaleString("en", { dateStyle: "long", timeStyle: "short" })}, `,
-          `this contract may switch to ${pending.policy.threshold} of: `,
-          h("span", { class: "id" }, pending.policy.verifiers.map(short).join(", ")),
-          ".",
+          `From ${new Date(Number(pending.effectiveAt) * 1000).toLocaleString("en", { dateStyle: "long", timeStyle: "short" })}, this contract may switch to it at any moment. What would change:`,
+        ),
+        h(
+          "ul",
+          {},
+          ...policyChanges(policy, pending.policy).map(({ grave, text }) => h("li", { class: grave ? "grave" : "" }, text)),
         ),
       ),
+    facts(report),
+    code && signatures(code, report.network),
+    policy && h("p", { class: "rule" }, policySentence(policy)),
   );
 }

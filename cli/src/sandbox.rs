@@ -96,18 +96,24 @@ impl<'a> Sandbox<'a> {
     fn ask(&self, command: &[String]) -> Result<Output, Failure> {
         run(
             self.docker,
-            &replay::exec_arguments(&self.id, self.toolchain.as_deref(), false, command),
+            &replay::exec_arguments(&self.id, self.toolchain.as_deref(), false, None, command),
         )
     }
 
     /// Run a command and show what it prints as it goes.
-    fn show(&self, offline: bool, command: &[String]) -> Result<bool, Failure> {
+    fn show(
+        &self,
+        offline: bool,
+        workdir: Option<&str>,
+        command: &[String],
+    ) -> Result<bool, Failure> {
         say(&format!("$ {}", command.join(" ")));
         let status = Command::new(self.docker)
             .args(replay::exec_arguments(
                 &self.id,
                 self.toolchain.as_deref(),
                 offline,
+                workdir,
                 command,
             ))
             .stdin(Stdio::null())
@@ -133,9 +139,20 @@ impl<'a> Sandbox<'a> {
         plain.then(|| name.to_string())
     }
 
-    /// End everything the source may have left running.
-    fn quiet(&self) {
-        let _ = self.ask(&words(&["sh", "-c", "kill -9 -1"]));
+    /// End the container, and with it everything the source may have left
+    /// running. After this nothing can change the files it wrote. Unless it is
+    /// certain that the container is gone, this is an error.
+    fn stop(&self) -> Result<(), Failure> {
+        let output = run(self.docker, &words(&["rm", "--force", &self.id]))?;
+        let answer = String::from_utf8_lossy(&output.stderr);
+        // One that ended by itself is as good.
+        if output.status.success() || answer.to_lowercase().contains("no such container") {
+            return Ok(());
+        }
+        Err(format!(
+            "cannot stop the build's container, so its result cannot be trusted:\n{}",
+            answer.trim()
+        ))
     }
 
     /// Take the container off every network it is on, and make sure of it.
@@ -246,6 +263,22 @@ pub fn build(
     say(&format!("building in {}", recipe.bldimg()));
     let sandbox = Sandbox::start(&container.docker, recipe.bldimg(), &top)?;
 
+    // First, and only now, the network: download what the source depends on.
+    // Nothing from the archive runs in this step.
+    if !sandbox.show(
+        false,
+        Some(replay::FETCH_FROM),
+        &replay::fetch_command(recipe),
+    )? {
+        return Err(
+            "the dependencies of this source could not be fetched. That says nothing about the wasm, so there is no result to record."
+                .to_string(),
+        );
+    }
+    if !container.online_build {
+        sandbox.unplug()?;
+    }
+
     // A build that finds its output or bookkeeping directory already there
     // reuses what is in it instead of compiling. So ask the image's cargo
     // where this build writes, and refuse if that came with the archive.
@@ -266,30 +299,25 @@ pub fn build(
         }
     }
     let results = replay::result_directories(recipe, &metadata)?;
-    let ran = replay::code_run_by_the_build(&metadata)?;
+    let mut ran = replay::code_run_by_the_build(&metadata)?;
+    ran.extend(
+        replay::CARGO_CONFIGURATIONS
+            .iter()
+            .filter(|path| top.join(path).exists())
+            .map(|path| path.to_string()),
+    );
     if !ran.is_empty() {
         say(&format!(
-            "note: this source runs its own code while it is built; read it too: {}",
+            "note: this source has a say in what runs while it is built; read it too: {}",
             ran.join(", ")
         ));
-    }
-
-    if !sandbox.show(false, &replay::fetch_command(recipe))? {
-        return Err(
-            "the dependencies of this source could not be fetched. That says nothing about the wasm, so there is no result to record."
-                .to_string(),
-        );
-    }
-    sandbox.quiet();
-    if !container.online_build {
-        sandbox.unplug()?;
     }
 
     let mut command = entry_point(&container.docker, recipe.bldimg())?;
     command.extend(replay::build_arguments(recipe, recorded));
     let before = source::wasm_files(&top).map_err(|e| e.to_string())?;
-    let finished = sandbox.show(!container.online_build, &command)?;
-    sandbox.quiet();
+    let finished = sandbox.show(!container.online_build, None, &command)?;
+    sandbox.stop()?;
     if !finished {
         return Err(format!(
             "the build did not finish. That says nothing about the wasm, so there is no result to record.{}",

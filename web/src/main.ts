@@ -9,7 +9,13 @@ import { contractSheet, explorer, outside, signatures, verdict } from "./view";
 import { attemptVerdict, day, shortHash } from "./words";
 
 const REPO = "https://github.com/mdlog/countersign";
-const ledgers: Record<NetworkName, Ledger> = { testnet: new Ledger("testnet"), mainnet: new Ledger("mainnet") };
+// The registry has not been deployed to mainnet. If the same code ever is, it is
+// the same registry.
+const registries = [deployment.registry_wasm];
+const ledgers: Record<NetworkName, Ledger> = {
+  testnet: new Ledger("testnet", registries),
+  mainnet: new Ledger("mainnet", registries),
+};
 
 function message(error: unknown): string {
   if (error instanceof Problem) return error.message;
@@ -86,9 +92,9 @@ const checker = h(
   h(
     "p",
     { id: "contract-help", class: "aside" },
-    "Any Stellar contract works. Shown below is ",
+    "Any Stellar contract works. Try ",
     example("the example vault", deployment.vault),
-    ". You can also look at ",
+    " or ",
     example("the registry it asks", deployment.registry),
     ".",
   ),

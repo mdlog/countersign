@@ -99,12 +99,12 @@ The other checks:
 | Command | Time | |
 |---|---|---|
 | `./scripts/quick-check.sh` | half a minute | what the deployed contracts say and refuse |
-| `./scripts/check.sh` | under a minute once compiled | format, lints as errors, 266 tests |
+| `./scripts/check.sh` | under a minute once compiled | format, lints as errors, 271 tests |
 | `./scripts/verify-deployed.sh` | a minute | rebuilds the deployed contracts from this repository and compares bytes |
 | `cargo test -p stellar-countersign --test sandbox -- --ignored` | seconds | what a hostile build can and cannot do (Docker) |
 | `./scripts/prove-cache-refusal.sh` | 3 to 6 minutes | [fools a naive rebuild, and not this one](docs/rebuilding.md) |
 | `./scripts/measure.sh` | a few minutes | [what each call costs](docs/cost.md) |
-| `cd web && npm ci && npm test` | seconds | the page's 17 tests |
+| `cd web && npm ci && npm test` | seconds | the page's 22 tests |
 
 ## On testnet
 
@@ -166,6 +166,7 @@ Rebuilding contracts, and recording the results on a ledger, are not new ideas; 
 | An admin cannot swap the verifiers without notice | `demo.sh` step 5; `cargo test -p countersign-guard` |
 | What runs on testnet is this repository's code | `verify-deployed.sh` |
 | A rebuild can be fooled by what is in the archive, and this tool is not | `prove-cache-refusal.sh`; the `sandbox` tests |
+| Nothing from a source archive runs while the build has a network | the `sandbox` tests |
 | A stranger cannot make a verifier object to honest code | `cargo test -p stellar-countersign --test ledger` |
 | The tally is what counting by hand gives | `cargo test -p countersign-registry tally` (property test against a slow model) |
 | Every call stays far below the network's limits | `measure.sh` |

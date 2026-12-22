@@ -70,14 +70,60 @@ impl Policy {
     }
 }
 
+impl Policy {
+    /// What `next` would change for the people who rely on this policy, in
+    /// words. The registry comes first: whoever picks the registry picks the
+    /// answers, whatever verifiers are named.
+    pub fn changes(&self, next: &Policy) -> Vec<String> {
+        let mut changes = Vec::new();
+        if next.registry != self.registry {
+            changes.push(format!(
+                "it would ask ANOTHER REGISTRY, {}, whose answers can be anything its author likes",
+                next.registry
+            ));
+        }
+        if (next.threshold, &next.verifiers) != (self.threshold, &self.verifiers) {
+            changes.push(format!(
+                "it would take {} of: {}",
+                next.threshold,
+                next.verifiers.join(", ")
+            ));
+        }
+        if next.notice != self.notice {
+            changes.push(match next.notice {
+                Some(seconds) => {
+                    format!("the notice before the next change would be {seconds} seconds")
+                }
+                None => "it could never be changed again".to_string(),
+            });
+        }
+        if changes.is_empty() {
+            changes.push("nothing: it is the same policy".to_string());
+        }
+        changes
+    }
+}
+
+fn instance(printed: &str) -> Result<Value, String> {
+    let mut answer: Value =
+        serde_json::from_str(printed).map_err(|e| format!("the ledger entry is not JSON: {e}"))?;
+    answer
+        .pointer_mut("/entries/0/val/contract_data/val/contract_instance")
+        .map(Value::take)
+        .ok_or_else(|| "there is no such contract on this network".to_string())
+}
+
+/// The wasm a contract was given. `None` for one that runs whatever a
+/// reference points at, or that is built into the network.
+pub fn wasm_hash(printed: &str) -> Result<Option<String>, String> {
+    Ok(instance(printed)?["executable"]["wasm"]
+        .as_str()
+        .map(str::to_string))
+}
+
 /// Read what `stellar ledger entry fetch contract-data --instance` prints.
 pub fn read(printed: &str) -> Result<Contract, String> {
-    let answer: Value =
-        serde_json::from_str(printed).map_err(|e| format!("the ledger entry is not JSON: {e}"))?;
-    let instance = &answer["entries"][0]["val"]["contract_data"]["val"]["contract_instance"];
-    if instance.is_null() {
-        return Err("there is no such contract on this network".to_string());
-    }
+    let instance = instance(printed)?;
     let storage = &instance["storage"];
     let unreadable = "the contract stores a guard policy this tool cannot read";
     let policy = field(storage, "cs_policy")

@@ -1,5 +1,8 @@
 //! Reading the registry's events, as the Stellar CLI prints them.
 
+use std::str::FromStr;
+use stellar_xdr::{Limits, ScAddress, ScSymbol, ScVal, WriteXdr};
+
 /// Someone asked verifiers to follow a recipe for a wasm.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Request {
@@ -50,4 +53,37 @@ pub fn requests(printed: &str) -> Vec<Request> {
 /// `last`.
 pub fn windows(first: u32, last: u32) -> Vec<u32> {
     (first..=last).step_by(WINDOW as usize).collect()
+}
+
+/// The filter that picks requests out of a registry's events: the topics are
+/// the symbol `requested`, the wasm hash and the author. With an author named,
+/// the server leaves out everybody else's, so that nobody can bury them.
+pub fn request_topics(author: Option<&str>) -> Result<String, String> {
+    let encode = |value: ScVal| {
+        value
+            .to_xdr_base64(Limits::none())
+            .map_err(|e| e.to_string())
+    };
+    let name = ScSymbol("requested".try_into().map_err(|_| "a symbol")?);
+    let author = match author {
+        None => "*".to_string(),
+        Some(address) => encode(ScVal::Address(
+            ScAddress::from_str(address).map_err(|_| format!("{address:?} is not an address"))?,
+        ))?,
+    };
+    Ok(format!("{},*,{author}", encode(ScVal::Symbol(name))?))
+}
+
+/// Where to go on asking after a full page of `size` events: the last one's
+/// id. `None` when the page was not full, so there are no more.
+pub fn next_page(printed: &str, size: usize) -> Option<String> {
+    let mut ids: Vec<String> = printed
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter_map(|event| event["id"].as_str().map(str::to_string))
+        .collect();
+    if ids.len() < size {
+        return None;
+    }
+    ids.pop()
 }

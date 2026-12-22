@@ -429,6 +429,7 @@ fn status(args: StatusArgs) -> Result<u8, Failure> {
         "contract": args.contract,
         "wasm_hash": wasm_hash,
         "verified": verified,
+        "policy_chosen_by": if args.registry.is_some() { "you" } else { "the contract" },
         "policy": policy.to_json(),
         "pending_policy": pending.as_ref().map(|(effective_at, next)| {
             json!({ "effective_at": effective_at, "policy": next.to_json() })
@@ -439,7 +440,7 @@ fn status(args: StatusArgs) -> Result<u8, Failure> {
     let named = policy.verifiers.len();
     if verified {
         say(&format!(
-            "VERIFIED: {confirmations} of the {named} verifiers {from} reproduced wasm {wasm_hash} from recipe {}; none objects",
+            "VERIFIED: {confirmations} of the {named} verifiers {from} reproduced wasm {wasm_hash} from recipe {}; none got anything else from it",
             tally["recipe_id"].as_str().unwrap_or("?")
         ));
     } else if objections > 0 {
@@ -451,12 +452,19 @@ fn status(args: StatusArgs) -> Result<u8, Failure> {
             "NOT VERIFIED: {confirmations} of the {named} verifiers {from} reproduced wasm {wasm_hash}; it takes {threshold}"
         ));
     }
+    if args.registry.is_none() {
+        say(&format!(
+            "NOTE: the contract chose the registry that says so, {}. Only its source shows whether it keeps to its policy. To ask a registry you know, name it with --registry and --verifier.",
+            policy.registry
+        ));
+    }
     if let Some((effective_at, next)) = pending {
         say(&format!(
-            "NOTE: other verifiers have been announced. From ledger time {effective_at} (unix seconds) the contract may switch to {} of: {}",
-            next.threshold,
-            next.verifiers.join(", ")
+            "NOTE: another policy has been announced. From ledger time {effective_at} (unix seconds) the contract may switch to it at any moment:"
         ));
+        for change in policy.changes(&next) {
+            say(&format!("  - {change}"));
+        }
     }
     Ok(if verified { DONE } else { NO })
 }

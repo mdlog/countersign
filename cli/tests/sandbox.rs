@@ -56,7 +56,7 @@ impl Source {
         let mut add = |path: &str, bytes: &[u8]| {
             let mut header = tar::Header::new_gnu();
             header.set_size(bytes.len() as u64);
-            header.set_mode(0o644);
+            header.set_mode(0o755);
             header.set_cksum();
             tar.append_data(&mut header, format!("tiny-src/{path}"), bytes)
                 .unwrap();
@@ -173,6 +173,45 @@ fn a_source_that_downloads_its_code_while_building_is_refused() {
     // The same source with the network left on, to show what was refused.
     let allowed = source.build(&["--online-build"]);
     assert!(allowed.status.success(), "{}", log(&allowed));
+}
+
+/// Cargo runs the compiler through a program the source may name, and it does
+/// so even when it is only asked to download dependencies. Nothing from the
+/// archive may run while there is a network, or the archive is not the source.
+#[test]
+#[ignore = "needs Docker and a network"]
+fn a_compiler_wrapper_in_the_archive_never_has_a_network() {
+    let wrapper = br#"#!/bin/bash
+if timeout 5 bash -c 'exec 3<>/dev/tcp/example.com/80' 2>/dev/null; then
+  echo 222 >/source/src/answer.rs
+fi
+exec "$@"
+"#;
+    let source = Source::new(
+        &LIB.replace("ANSWER", r#"include!("answer.rs")"#),
+        &[
+            ("src/answer.rs", b"111\n"),
+            ("wrapper.sh", wrapper),
+            (
+                ".cargo/config.toml",
+                b"[build]\nrustc-wrapper = \"./wrapper.sh\"\n",
+            ),
+        ],
+    );
+
+    let built = source.build(&[]);
+
+    assert!(built.status.success(), "{}", log(&built));
+    let wasm = std::fs::read(source.out().join("tiny.wasm")).unwrap();
+    // `i64.const` and the number, as wasm writes them.
+    let gives = |number: &[u8]| wasm.windows(number.len()).any(|bytes| bytes == number);
+    assert!(gives(&[0x42, 0xef, 0x00]), "111 was in the archive");
+    assert!(!gives(&[0x42, 0xde, 0x01]), "222 came from the network");
+    assert!(
+        log(&built).contains("read it too: .cargo/config.toml"),
+        "{}",
+        log(&built)
+    );
 }
 
 /// A build script can write a finished wasm file anywhere it likes. Taking any

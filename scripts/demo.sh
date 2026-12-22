@@ -224,6 +224,7 @@ cat >"$WORK/deployment.json" <<EOF
   "commit": "$(git rev-parse --short=12 HEAD)",
   "source_sha256": "$SOURCE_SHA",
   "registry": "$REGISTRY",
+  "registry_wasm": "$(sha "$REGISTRY_WASM")",
   "vault": "$VAULT",
   "admin": "$ADMIN",
   "verifier_a": "$VA",
