@@ -65,7 +65,7 @@ pub fn upgrade(env: Env, new_wasm_hash: BytesN<32>) {
 }
 ```
 
-`require_verified_contract(&env, &other)` applies the same rule to a contract you are about to call. With OpenZeppelin's `Upgradeable` it is [one added line](examples/openzeppelin).
+The guard's errors are 5801 to 5812; 5806 means too few have reproduced the code, 5807 that one of them objects. `require_verified_contract(&env, &other)` applies the same rule to a contract you are about to call. With OpenZeppelin's `Upgradeable` it is [one added line](examples/openzeppelin).
 
 **As a verifier:** [docs/verifier.md](docs/verifier.md). **As anyone:** `stellar countersign status --network testnet --contract CONTRACT_ID` reads the contract's own policy and says what its verifiers say.
 
@@ -139,7 +139,7 @@ From a run of `./scripts/demo.sh` at commit `c4262c5` on 2026-12-22, on my own m
 
 A refused upgrade leaves no transaction: the network refuses it in simulation and nothing is submitted. What the ledger shows is that the vault never ran the impostor, and the two statements against it. `quick-check.sh` asks for the refusal again.
 
-`./scripts/verify-deployed.sh` rebuilds both contracts from that commit on your machine and compares them with the ledger, byte for byte.
+`./scripts/verify-deployed.sh` rebuilds both contracts from that commit on your machine and compares them with the ledger, byte for byte. If your git packs the commit differently, it stops at the archive's hash and says so. An earlier deployment was built [by this repository's CI](https://github.com/mdlog/countersign/actions/runs/50012277373) and rebuilt on my desktop, and one before that the other way round.
 
 ## What is finished and what is not
 
