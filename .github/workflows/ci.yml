@@ -13,6 +13,32 @@ jobs:
         run: rustup show
       - run: ./scripts/check.sh
 
+  sandbox:
+    name: what a hostile build can and cannot do
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the pinned toolchain
+        run: rustup show
+      - run: cargo test --locked --package stellar-countersign --test sandbox -- --ignored
+
+  web:
+    name: the web page
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
   cache-proof:
     name: a naive rebuild is fooled, the tool is not
     runs-on: ubuntu-24.04
@@ -22,13 +48,21 @@ jobs:
         run: rustup show
       - run: ./scripts/prove-cache-refusal.sh
 
-  demo:
-    name: the deployed contracts rebuilt, and the whole flow on testnet, from a clean machine
+  testnet:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: the deployed contracts, asked and rebuilt
+            run: ./scripts/quick-check.sh && ./scripts/verify-deployed.sh
+          - name: the whole flow on testnet, from a clean machine
+            run: ./scripts/demo.sh
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0   # the contracts in the README were built from an earlier commit
+          fetch-depth: 0   # the deployed contracts were built from an earlier commit
       - name: Install the pinned toolchain
         run: rustup show
       - name: Take the Stellar CLI out of the pinned image
@@ -40,5 +74,4 @@ jobs:
           docker rm "$id"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/stellar" --version
-      - run: ./scripts/verify-deployed.sh
-      - run: ./scripts/demo.sh
+      - run: ${{ matrix.run }}

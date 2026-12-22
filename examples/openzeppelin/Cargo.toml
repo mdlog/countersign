@@ -1,0 +1,40 @@
+# A workspace of its own, so that OpenZeppelin's crates do not end up in the
+# lock file the registry and the vault are built from.
+[workspace]
+
+[package]
+name = "countersign-openzeppelin-example"
+description = "Example: an OpenZeppelin token whose upgrades need verifiers to have reproduced the new code."
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+countersign-guard = { path = "../../contracts/guard" }
+soroban-sdk = "=30.0.0"
+# The release on crates.io (0.8.0) is built for soroban-sdk 28. This commit is
+# the first state of their main branch checked against 30.
+stellar-access = { git = "https://github.com/OpenZeppelin/stellar-contracts", rev = "fccc8857c02a8a6255e2ee9525c772da6565fedd" }
+stellar-contract-utils = { git = "https://github.com/OpenZeppelin/stellar-contracts", rev = "fccc8857c02a8a6255e2ee9525c772da6565fedd" }
+stellar-macros = { git = "https://github.com/OpenZeppelin/stellar-contracts", rev = "fccc8857c02a8a6255e2ee9525c772da6565fedd" }
+stellar-tokens = { git = "https://github.com/OpenZeppelin/stellar-contracts", rev = "fccc8857c02a8a6255e2ee9525c772da6565fedd" }
+
+[dev-dependencies]
+countersign-interface = { path = "../../contracts/interface" }
+countersign-registry = { path = "../../contracts/registry" }
+soroban-sdk = { version = "=30.0.0", features = ["testutils"] }
+
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+strip = "symbols"
+debug-assertions = false
+panic = "abort"
+codegen-units = 1
+lto = true

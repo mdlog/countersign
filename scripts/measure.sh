@@ -12,7 +12,7 @@
 # verified. The wasm files are built on this machine, without the container,
 # because only their cost matters here.
 #
-# Needs: cargo, stellar (CLI 30.x), python3. Takes about six minutes.
+# Needs: cargo, stellar (CLI 30.x), python3. Takes about two minutes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export STELLAR_NETWORK="${STELLAR_NETWORK:-testnet}"
@@ -43,15 +43,17 @@ echo "creating an admin and sixteen accounts to stand in for verifiers..."
 stellar keys generate admin --fund >>"$LOG" 2>&1 || fail "could not fund the admin"
 ADMIN="$(stellar keys public-key admin)"
 VERIFIERS=()
-for i in $(seq 1 16); do
-  stellar keys generate "v$i" --fund >>"$LOG" 2>&1 || fail "could not fund v$i"
-  VERIFIERS+=("$(stellar keys public-key "v$i")")
-done
+fund() { stellar keys generate "$1" --fund >>"$LOG" 2>&1 || fail "could not fund $1"; }
+all() { local job; for job in "$@"; do wait "$job" || exit 1; done; }
+JOBS=()
+for i in $(seq 1 16); do fund "v$i" & JOBS+=($!); done
+all "${JOBS[@]}"
+for i in $(seq 1 16); do VERIFIERS+=("$(stellar keys public-key "v$i")"); done
 list() { local n="$1" out="" i; for i in $(seq 0 $((n - 1))); do out="$out\"${VERIFIERS[$i]}\","; done; echo "[${out%,}]"; }
 
 REGISTRY="$(send stellar contract deploy --wasm "$WORK/wasm/countersign_registry.wasm" --source-account admin)"
 XLM="$(stellar contract id asset --asset native)"
-POLICY="{\"registry\":\"$REGISTRY\",\"threshold\":16,\"verifiers\":$(list 16)}"
+POLICY="{\"notice\":604800,\"registry\":\"$REGISTRY\",\"threshold\":16,\"verifiers\":$(list 16)}"
 VAULT="$(send stellar contract deploy --wasm "$WORK/wasm/countersign_vault.wasm" --source-account admin -- --admin "$ADMIN" --token "$XLM" --policy "$POLICY")"
 V2="$(send stellar contract upload --wasm "$WORK/wasm-v2/countersign_vault.wasm" --source-account admin)"
 echo "registry $REGISTRY"
@@ -118,14 +120,17 @@ measure "propose, the largest recipe the registry stores" admin "$REGISTRY" prop
 measure "propose, a typical recipe" admin "$REGISTRY" propose --recipe "$SMALL"
 RID="$(send stellar contract invoke --id "$REGISTRY" --source-account admin --send=yes -- propose --recipe "$SMALL" | tr -d '"')"
 measure "attest, a verifier's first statement about a wasm" v1 "$REGISTRY" attest --verifier "${VERIFIERS[0]}" --wasm_hash "$WASM" --recipe_id "$RID" --outcome '"Reproduced"'
-for i in $(seq 1 16); do
-  send stellar contract invoke --id "$REGISTRY" --source-account "v$i" --send=yes -- \
-    attest --verifier "${VERIFIERS[$((i - 1))]}" --wasm_hash "$WASM" --recipe_id "$RID" --outcome '"Reproduced"' >/dev/null
-done
+measure "request, asking verifiers for a rebuild" admin "$REGISTRY" request --author "$ADMIN" --wasm_hash "$WASM" --recipe_id "$RID"
+says() { send stellar contract invoke --id "$REGISTRY" --source-account "v$1" --send=yes -- \
+    attest --verifier "${VERIFIERS[$(($1 - 1))]}" --wasm_hash "$WASM" --recipe_id "$RID" --outcome '"Reproduced"' >/dev/null; }
+JOBS=()
+for i in $(seq 1 16); do says "$i" & JOBS+=($!); done
+all "${JOBS[@]}"
 measure "attest, replacing a statement" v1 "$REGISTRY" attest --verifier "${VERIFIERS[0]}" --wasm_hash "$WASM" --recipe_id "$RID" --outcome '"Reproduced"'
 measure "tally, 1 verifier named" admin "$REGISTRY" tally --wasm_hash "$WASM" --verifiers "$(list 1)"
 measure "tally, 16 verifiers named, all with statements" admin "$REGISTRY" tally --wasm_hash "$WASM" --verifiers "$(list 16)"
 measure "tally_contract, 16 verifiers named" admin "$REGISTRY" tally_contract --contract "$VAULT" --verifiers "$(list 16)"
+measure "announce another policy of 16 verifiers" admin "$VAULT" announce_policy --policy "$POLICY"
 measure "vault upgrade through the guard, policy of 16 of 16" admin "$VAULT" upgrade --new_wasm_hash "$V2"
 echo
 echo "Measured on $(date -u +%Y-%m-%d) by simulation on $STELLAR_NETWORK. Percentages are of the network's per-transaction limit."

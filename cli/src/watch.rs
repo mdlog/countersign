@@ -12,6 +12,7 @@ use crate::verify::{check, recorded_recipe, Source};
 use crate::{say, Failure, DONE, FAILED};
 use clap::Args;
 use countersign::events::is_address;
+use countersign::watching::{is_fair, is_work};
 use serde_json::json;
 use std::time::Duration;
 
@@ -70,8 +71,10 @@ pub fn watch(args: WatchArgs) -> Result<u8, Failure> {
     let verifier = args.chain.account_address()?;
     say(&format!("verifying as {verifier}"));
 
-    // Tasks not done yet, with how often each has failed.
+    // Tasks not done yet, with how often each has failed; and those done since
+    // the start, because not every one of them leaves a statement to go by.
     let mut waiting: Vec<(Task, u32)> = Vec::new();
+    let mut done: Vec<Task> = Vec::new();
     let mut from = None;
     loop {
         let mut looked = true;
@@ -82,33 +85,36 @@ pub fn watch(args: WatchArgs) -> Result<u8, Failure> {
             }
             Ok(tasks) => {
                 for task in tasks {
-                    if !waiting.iter().any(|(known, _)| *known == task) {
+                    if !done.contains(&task) && !waiting.iter().any(|(known, _)| *known == task) {
                         waiting.push((task, 0));
                     }
                 }
             }
         }
-        for (task, failures) in &mut waiting {
-            if *failures >= TRIES {
-                continue;
+        let mut unfinished = Vec::new();
+        for (task, mut failures) in std::mem::take(&mut waiting) {
+            if failures < TRIES {
+                let Err(failure) = work_on(&args, &verifier, &task) else {
+                    done.push(task);
+                    continue;
+                };
+                failures += 1;
+                say(&format!("error: {}: {failure}", task.wasm_hash));
+                println!(
+                    "{}",
+                    json!({ "wasm_hash": task.wasm_hash, "outcome": "not checked", "why": failure })
+                );
             }
-            match work_on(&args, &verifier, task) {
-                Ok(()) => *failures = 0,
-                Err(failure) => {
-                    *failures += 1;
-                    say(&format!("error: {}: {failure}", task.wasm_hash));
-                    println!(
-                        "{}",
-                        json!({ "wasm_hash": task.wasm_hash, "outcome": "not checked", "why": failure })
-                    );
-                }
-            }
+            // One that failed too often stays, so that it is not taken up again.
+            unfinished.push((task, failures));
         }
-        // One that failed too often stays, so that it is not taken up again.
-        waiting.retain(|(_, failures)| *failures > 0);
+        waiting = unfinished;
         if args.once {
-            let done = looked && waiting.is_empty();
-            return Ok(if done { DONE } else { FAILED });
+            return Ok(if looked && waiting.is_empty() {
+                DONE
+            } else {
+                FAILED
+            });
         }
         std::thread::sleep(Duration::from_secs(args.every));
     }
@@ -152,22 +158,28 @@ fn tasks(args: &WatchArgs, from: &mut Option<u32>) -> Result<Vec<Task>, Failure>
 fn work_on(args: &WatchArgs, verifier: &str, task: &Task) -> Result<(), Failure> {
     let registry = Registry::new(&args.chain, &args.registry);
     let said = registry.statement(verifier, &task.wasm_hash)?;
-    let answered = match &task.recipe_id {
-        None => !said.is_null(),
-        Some(recipe_id) => said["recipe_id"].as_str() == Some(recipe_id),
-    };
-    if answered {
+    if !is_work(&said, task.recipe_id.as_deref()) {
         return Ok(());
     }
 
     let wasm = args.chain.wasm(&task.wasm_hash)?;
+    let claimed = recorded_recipe(&wasm);
+    let claims = claimed.as_ref().ok().map(|recipe| hex::encode(recipe.id()));
     let recipe = match &task.recipe_id {
-        None => recorded_recipe(&wasm)?,
+        None => claimed?,
         Some(recipe_id) => registry.recipe(recipe_id)?,
     };
     let checked = check(&wasm, &recipe, &args.source, None, &args.container)?;
     let mut report = checked.to_json();
-    report["attested"] = registry.attest(verifier, &checked)?;
+    if is_fair(
+        checked.reproduced(),
+        &checked.recipe_id(),
+        claims.as_deref(),
+    ) {
+        report["attested"] = registry.attest(verifier, &checked)?;
+    } else {
+        say("not recorded: the code does not claim to come from the recipe it was asked about");
+    }
     println!("{report}");
     Ok(())
 }

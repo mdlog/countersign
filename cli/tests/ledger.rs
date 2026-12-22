@@ -3,6 +3,7 @@
 
 use countersign::events::{self, Request};
 use countersign::policy::{self, Policy};
+use countersign::watching;
 
 const REGISTRY: &str = "CC33Z6BWSGULYFHJX6OCVUDZG2BSZ6RCRU4PZVHQWFW6RFARRLRPD2XD";
 const A: &str = "GCCRGTNGWF677PRELPVSG4FAPYJ6ASFSJWKPEDZKAXGPCOJYUI4SWUXI";
@@ -174,4 +175,46 @@ fn a_long_stretch_of_ledgers_is_asked_about_in_parts() {
     assert_eq!(events::windows(100, 200), [100]);
     assert_eq!(events::windows(0, 20_000), [0, 9_000, 18_000]);
     assert_eq!(events::windows(200, 100), Vec::<u32>::new());
+}
+
+// ------------------------------------------------- what a watcher acts on
+
+const RECIPE: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+const OTHER: &str = "2222222222222222222222222222222222222222222222222222222222222222";
+
+fn said(recipe_id: &str, outcome: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({"ledger": 7, "outcome": outcome, "recipe_id": recipe_id})
+}
+
+#[test]
+fn code_without_a_statement_is_work_and_code_with_one_is_not() {
+    let mismatch = said(RECIPE, serde_json::json!({ "Mismatch": OTHER }));
+
+    assert!(watching::is_work(&serde_json::Value::Null, None));
+    assert!(watching::is_work(&serde_json::Value::Null, Some(RECIPE)));
+    assert!(!watching::is_work(&mismatch, None));
+    assert!(!watching::is_work(&mismatch, Some(RECIPE)));
+    // The author came back with another recipe. That one may be right.
+    assert!(watching::is_work(&mismatch, Some(OTHER)));
+}
+
+/// Otherwise anyone could have a verifier take back a confirmation, by asking
+/// about the same code with a recipe that does not lead to it.
+#[test]
+fn a_request_cannot_put_a_confirmation_back_in_question() {
+    let reproduced = said(RECIPE, serde_json::json!("Reproduced"));
+    assert!(!watching::is_work(&reproduced, Some(OTHER)));
+}
+
+/// An objection blocks an upgrade. It is only fair against what the code says
+/// about itself, not against a recipe a stranger made up for it.
+#[test]
+fn a_mismatch_with_a_recipe_the_code_does_not_claim_is_not_an_objection() {
+    assert!(watching::is_fair(false, RECIPE, Some(RECIPE)));
+    assert!(!watching::is_fair(false, RECIPE, Some(OTHER)));
+    assert!(!watching::is_fair(false, RECIPE, None));
+
+    for claimed in [Some(RECIPE), Some(OTHER), None] {
+        assert!(watching::is_fair(true, RECIPE, claimed));
+    }
 }

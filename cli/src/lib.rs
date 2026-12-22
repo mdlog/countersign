@@ -8,3 +8,4 @@ pub mod policy;
 pub mod recipe;
 pub mod replay;
 pub mod source;
+pub mod watching;

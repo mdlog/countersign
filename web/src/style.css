@@ -1,0 +1,384 @@
+:root {
+  --paper: #dfeae6; /* the tint of security paper */
+  --sheet: #fbfdfc;
+  --text: #15302a;
+  --muted: #48615a;
+  --rule: #9db5ad;
+  --intaglio: #1c5a4d; /* what you can press */
+  --ink: #2a3aa8; /* only ever a signature */
+  --refused: #ad1f2d;
+  --mono: "Spline Sans Mono Variable", ui-monospace, monospace;
+  color-scheme: light;
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  color: var(--text);
+  background: var(--paper);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+/* Here and not on the body, which some browser extensions restyle. */
+#page {
+  font-family: "Schibsted Grotesk Variable", system-ui, sans-serif;
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 0 clamp(1rem, 4vw, 2.5rem) 4rem;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 1.5rem 0;
+}
+
+.name {
+  font-weight: 800;
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+  color: inherit;
+  text-decoration: none;
+}
+
+h1,
+h2,
+h3,
+p,
+dl,
+ul,
+pre {
+  margin: 0;
+}
+
+h1 {
+  max-width: 17ch;
+  font-size: clamp(2.25rem, 6.4vw, 4.25rem);
+  font-weight: 750;
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+h2 {
+  font-size: clamp(1.6rem, 3.4vw, 2.2rem);
+  font-weight: 720;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+h3 {
+  font-size: 1.2rem;
+  font-weight: 680;
+  line-height: 1.25;
+}
+
+p {
+  max-width: 66ch;
+  text-wrap: pretty;
+}
+
+a {
+  color: var(--intaglio);
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 1px;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+main > section {
+  display: grid;
+  gap: 1.25rem;
+}
+
+main > section + section {
+  margin-top: clamp(4rem, 10vw, 7rem);
+}
+
+.checker {
+  padding-top: clamp(1rem, 5vw, 3.5rem);
+}
+
+.aside {
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+
+.id {
+  font-family: var(--mono);
+  font-size: 0.875em;
+  overflow-wrap: anywhere;
+}
+
+/* Asking */
+
+.ask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: end;
+  margin-top: 1rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.grow {
+  flex: 1 1 24rem;
+  min-width: 0;
+}
+
+label {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+input,
+select,
+button {
+  height: 3rem;
+  border-radius: 4px;
+  font: inherit;
+  color: inherit;
+}
+
+input,
+select {
+  width: 100%;
+  padding: 0 0.85rem;
+  border: 1px solid var(--muted);
+  background: var(--sheet);
+}
+
+input {
+  font-family: var(--mono);
+  font-size: 0.9375rem;
+}
+
+button {
+  padding: 0 1.25rem;
+  border: 1px solid var(--intaglio);
+  background: var(--intaglio);
+  color: #fff;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #13443a;
+}
+
+button.quiet {
+  background: transparent;
+  color: var(--intaglio);
+}
+
+button.quiet:hover {
+  background: var(--intaglio);
+  color: #fff;
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 1.25rem 2.5rem;
+}
+
+.choices > div {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+  align-content: start;
+}
+
+/* The answer: a sheet with a line for every verifier to sign on */
+
+.result:empty {
+  display: none;
+}
+
+.sheet {
+  display: grid;
+  gap: 1.75rem;
+  padding: clamp(1.25rem, 4vw, 2.75rem);
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+}
+
+.verdict {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.verdict.bad :is(h2, h3) {
+  color: var(--refused);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.35rem 1.5rem;
+}
+
+dt {
+  color: var(--muted);
+}
+
+dd {
+  margin: 0;
+}
+
+.lines {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 1.75rem 2.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.line {
+  display: grid;
+  gap: 0.15rem;
+  align-content: start;
+}
+
+.sign {
+  height: 4.5rem;
+  margin-bottom: 0.4rem;
+  border-bottom: 1.5px solid var(--text);
+}
+
+.silent .sign {
+  border-bottom-style: dashed;
+  border-color: var(--rule);
+}
+
+.sign svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.sign path {
+  fill: none;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ink {
+  stroke: var(--ink);
+}
+
+.strike {
+  stroke: var(--refused);
+}
+
+.mismatch > p:first-of-type {
+  color: var(--refused);
+}
+
+.rule {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--rule);
+}
+
+.pending {
+  display: grid;
+  gap: 0.35rem;
+  padding: 1rem 1.25rem;
+  background: #fff3cf;
+}
+
+.waiting {
+  color: var(--muted);
+}
+
+.trouble {
+  padding: 1rem 1.25rem;
+  border-left: 4px solid var(--refused);
+  background: var(--sheet);
+}
+
+/* Reading */
+
+pre {
+  padding: 1rem 1.25rem;
+  overflow-x: auto;
+  background: var(--text);
+  color: #e9f3ef;
+  border-radius: 4px;
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+code {
+  font-family: var(--mono);
+}
+
+.how h3 {
+  margin-top: 0.75rem;
+}
+
+footer {
+  margin-top: clamp(4rem, 10vw, 7rem);
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--rule);
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+
+@media (max-width: 40rem) {
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  dd + dt {
+    margin-top: 0.75rem;
+  }
+}
+
+/* The one thing that moves: a signature being written. */
+@media (prefers-reduced-motion: no-preference) {
+  .sign path {
+    stroke-dasharray: 1;
+    animation: write 0.9s ease-out backwards;
+  }
+
+  .line:nth-child(2) .ink {
+    animation-delay: 0.35s;
+  }
+
+  .line:nth-child(n + 3) .ink {
+    animation-delay: 0.7s;
+  }
+
+  .sign .strike {
+    animation-duration: 0.25s;
+    animation-delay: 1.2s;
+  }
+
+  @keyframes write {
+    from {
+      stroke-dashoffset: 1;
+    }
+  }
+}

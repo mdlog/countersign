@@ -1,0 +1,32 @@
+# Publishes the page in web/. Started by hand, and needs GitHub Pages switched
+# on for this repository with "GitHub Actions" as its source.
+name: pages
+on: workflow_dispatch
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: web/dist
+      - id: deploy
+        uses: actions/deploy-pages@v4

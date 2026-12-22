@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Is what runs at the addresses in the README built from this repository?
+# Is what runs at the addresses in deployment.json built from this repository?
 #
-# Takes the commit and the contract ids from the README's "On testnet"
-# section, packs that commit, rebuilds both contracts from it in the pinned
-# image on this machine, and compares with what the ledger holds. Reads from
-# the network; sends nothing and needs no account.
+# Packs the commit named there, rebuilds both contracts from it in the pinned
+# image on this machine, side by side, and compares with what the ledger
+# holds. Reads from the network; sends nothing and needs no account.
 #
 # Needs: cargo, stellar (CLI 30.0.1), docker, git with this repository's
-# history. Takes one to three minutes.
+# history. Takes about a minute.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -16,11 +15,10 @@ for tool in cargo stellar docker git; do
   command -v "$tool" >/dev/null || fail "this script needs '$tool' on the PATH"
 done
 
-# The one README line or table row that starts with the given text.
-row() { grep -m1 "^$1" README.md || fail "the README has no line starting with: $1"; }
-COMMIT="$(row 'From a run of `./scripts/demo.sh` at commit' | grep -oE '`[0-9a-f]{7,40}`' | tr -d '`')"
-REGISTRY="$(row '| Registry |' | grep -oE 'C[A-Z2-7]{55}')"
-VAULT="$(row '| Vault' | grep -oE 'C[A-Z2-7]{55}')"
+known() { grep -o "\"$1\": *\"[^\"]*\"" deployment.json | cut -d'"' -f4; }
+COMMIT="$(known commit)"
+REGISTRY="$(known registry)"
+VAULT="$(known vault)"
 git cat-file -e "$COMMIT^{commit}" 2>/dev/null || fail "commit $COMMIT is not in this clone (a shallow clone? try: git fetch --unshallow)"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/countersign-deployed.XXXXXX")"
@@ -30,10 +28,17 @@ cargo install --quiet --locked --path cli --root "$WORK/tool" 2>"$WORK/tool.log"
 git archive --format=tar.gz --prefix=countersign-src/ "$COMMIT" >"$WORK/source.tar.gz"
 
 echo "commit $COMMIT, on $(uname -srm), as uid $(id -u)"
-for contract in "$REGISTRY" "$VAULT"; do
-  echo "contract $contract"
-  "$WORK/tool/bin/stellar-countersign" verify --network testnet --contract "$contract" --source "$WORK/source.tar.gz" \
-    >"$WORK/report.json" 2>"$WORK/report.log" \
-    || { grep -E '^(MISMATCH|error)' "$WORK/report.log" || tail -30 "$WORK/report.log"; fail "this does not show that $contract was built from $COMMIT"; } >&2
-  grep -E '^(wasm |recipe |REPRODUCED)' "$WORK/report.log" | sed 's/^/   /'
+rebuild() { # rebuild <name> <contract>
+  "$WORK/tool/bin/stellar-countersign" verify --network testnet --contract "$2" --source "$WORK/source.tar.gz" \
+    >"$WORK/$1.json" 2>"$WORK/$1.log" \
+    || { { grep -E '^(MISMATCH|error)' "$WORK/$1.log" || tail -30 "$WORK/$1.log"; } >&2; return 1; }
+}
+docker pull --quiet "$(grep -m1 '^IMAGE=' scripts/demo.sh | cut -d'"' -f2)" >/dev/null
+rebuild registry "$REGISTRY" & FIRST=$!
+rebuild vault "$VAULT" & SECOND=$!
+wait "$FIRST" || fail "this does not show that $REGISTRY was built from $COMMIT"
+wait "$SECOND" || fail "this does not show that $VAULT was built from $COMMIT"
+for name in registry vault; do
+  echo "$name"
+  grep -E '^(wasm |recipe |REPRODUCED)' "$WORK/$name.log" | sed 's/^/   /'
 done

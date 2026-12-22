@@ -1,0 +1,25 @@
+{
+  "name": "countersign-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "Ask the ledger who has rebuilt a contract's code from source. Reads only; needs no wallet and no server.",
+  "scripts": {
+    "dev": "vite",
+    "start": "npm run build && vite preview --port 4173",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.4.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/schibsted-grotesk": "5.3.1",
+    "@fontsource-variable/spline-sans-mono": "5.3.1",
+    "@types/node": "22.20.8",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

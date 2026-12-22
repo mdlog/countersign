@@ -1,0 +1,13 @@
+{
+  "source": "https://github.com/stellar-experimental/contract-wasms",
+  "commit": "c45ca08c50fc9910472833adc80175ce114b2dab",
+  "date": "2026-12-22",
+  "wasms": 6523,
+  "wasms_that_can_replace_themselves": 3300,
+  "wasms_with_recipe": 34,
+  "wasms_with_recipe_and_public_source": 3,
+  "contracts": 175863,
+  "contracts_that_can_replace_themselves": 159329,
+  "contracts_changed": 1863,
+  "contracts_changed_with_recipe": 1
+}

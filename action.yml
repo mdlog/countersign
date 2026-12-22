@@ -1,0 +1,56 @@
+name: Countersign verifier
+description: Rebuild the code your contracts run, and the code their authors ask about, and record in a Countersign registry whether it matches.
+inputs:
+  registry:
+    description: The Countersign registry contract.
+    required: true
+  secret-key:
+    description: The secret key of the account your statements are made by. Keep it in a repository secret. It only needs enough XLM for fees.
+    required: true
+  contracts:
+    description: Contracts to keep checked, whatever code they run. Separated by spaces or new lines.
+    default: ""
+  authors:
+    description: Accounts whose requests to act on. Separated by spaces or new lines.
+    default: ""
+  network:
+    description: testnet or mainnet.
+    default: testnet
+  look-back:
+    description: How many ledgers back to look for requests. A day is about 17,280. Make it longer than the time between two runs.
+    default: "34560"
+runs:
+  using: composite
+  steps:
+    - name: Take the Stellar CLI out of its image
+      shell: bash
+      run: |
+        image="docker.io/stellar/stellar-cli:30.0.1@sha256:889575d3764d55e3301bef4eefefe073105e8585eddad313027cb92074ec37bb"
+        mkdir -p "$RUNNER_TEMP/countersign/bin"
+        id="$(docker create "$image")"
+        docker cp "$id:/usr/local/bin/stellar" "$RUNNER_TEMP/countersign/bin/stellar"
+        docker rm "$id" >/dev/null
+    - name: Build the tool
+      shell: bash
+      env:
+        SOURCE: ${{ github.action_path }}
+      run: cd "$SOURCE" && cargo install --quiet --locked --path cli --root "$RUNNER_TEMP/countersign"
+    - name: Look at the ledger, rebuild what has not been checked, record the results
+      shell: bash
+      env:
+        STELLAR_SECRET_KEY: ${{ inputs.secret-key }}
+        STELLAR_NETWORK: ${{ inputs.network }}
+        REGISTRY: ${{ inputs.registry }}
+        CONTRACTS: ${{ inputs.contracts }}
+        AUTHORS: ${{ inputs.authors }}
+        LOOK_BACK: ${{ inputs.look-back }}
+      run: |
+        export PATH="$RUNNER_TEMP/countersign/bin:$PATH"
+        export XDG_CONFIG_HOME="$(mktemp -d)"   # where the CLI keeps the key; gone after this step
+        trap 'rm -rf "$XDG_CONFIG_HOME"' EXIT
+        stellar keys add verifier >/dev/null
+        unset STELLAR_SECRET_KEY
+        options=()
+        for contract in $CONTRACTS; do options+=(--contract "$contract"); done
+        for author in $AUTHORS; do options+=(--author "$author"); done
+        stellar countersign watch --once --registry "$REGISTRY" --source-account verifier --look-back "$LOOK_BACK" "${options[@]}"

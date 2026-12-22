@@ -242,6 +242,8 @@ step "Done. Everything above is on $STELLAR_NETWORK:"
 cat "$WORK/deployment.json"
 cat <<EOF
 
+   To make this the deployment that the web page and the other scripts use:
+     cp $WORK/deployment.json deployment.json
    Ask the ledger yourself:
      stellar countersign status --network $STELLAR_NETWORK --contract $VAULT
 
