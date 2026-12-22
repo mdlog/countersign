@@ -1,23 +1,30 @@
 //! `stellar countersign`: rebuild a contract from its source the way SEP-58
 //! describes, compare, and record the result in the Countersign registry.
 //!
-//! The commands. What touches the outside world is in `chain` (everything on
-//! the network, through the `stellar` command, which holds the keys) and in
-//! `sandbox` (everything that runs code from a source archive).
+//! This file is the commands and their arguments. What touches the outside
+//! world is in `chain` (everything on the network, through the `stellar`
+//! command, which holds the keys) and in `sandbox` (everything that runs code
+//! from a source archive).
 
 mod chain;
+mod registry;
 mod sandbox;
+mod verify;
+mod watch;
 
-use chain::{invoke, parsed, stellar, Chain};
+use chain::Chain;
 use clap::{Args, Parser, Subcommand};
+use countersign::policy::Policy;
 use countersign::recipe::Recipe;
-use countersign::{meta, replay, source};
-use sandbox::{clean_up, products_json, Container, Product};
+use countersign::{meta, source};
+use registry::Registry;
+use sandbox::{clean_up, Container, Product};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::path::PathBuf;
+use std::process::ExitCode;
+use verify::{check, Source};
 
 #[derive(Parser)]
 #[command(
@@ -39,8 +46,12 @@ enum Cmd {
     Build(BuildArgs),
     /// Rebuild a wasm from its recipe and compare; with --attest, record the result.
     Verify(VerifyArgs),
-    /// Show what the verifiers you name say about a contract or a wasm.
+    /// Show what a contract's own verifiers, or the ones you name, say about it.
     Status(StatusArgs),
+    /// Ask verifiers who watch the registry to rebuild a wasm.
+    Request(RequestArgs),
+    /// Be a verifier: rebuild what contracts run and what authors ask for, and record the results.
+    Watch(watch::WatchArgs),
 }
 
 /// Which wasm.
@@ -56,6 +67,18 @@ struct Target {
     /// A deployed contract: the wasm it runs right now.
     #[arg(long, value_name = "CONTRACT_ID")]
     contract: Option<String>,
+}
+
+impl Target {
+    /// The bytes of the wasm.
+    fn load(&self, chain: &Chain) -> Result<Vec<u8>, Failure> {
+        match (&self.wasm, &self.wasm_hash, &self.contract) {
+            (Some(path), ..) => fs::read(path).map_err(|e| format!("{}: {e}", path.display())),
+            (_, Some(hash), _) => chain.wasm(hash),
+            (_, _, Some(contract)) => chain.wasm_of(contract),
+            _ => Err("name a --wasm, a --wasm-hash or a --contract".to_string()),
+        }
+    }
 }
 
 #[derive(Args)]
@@ -94,10 +117,8 @@ struct BuildArgs {
 struct VerifyArgs {
     #[command(flatten)]
     target: Target,
-    /// The source archive, if you already have it. Otherwise it is downloaded
-    /// from the recipe's source_uri (https only).
-    #[arg(long, value_name = "ARCHIVE")]
-    source: Option<PathBuf>,
+    #[command(flatten)]
+    source: Source,
     /// Use this recipe from the registry instead of the one the wasm records.
     #[arg(long, value_name = "HEX", requires = "registry")]
     recipe_id: Option<String>,
@@ -122,10 +143,8 @@ struct VerifyArgs {
 
 #[derive(Args)]
 struct StatusArgs {
-    /// The Countersign registry contract.
-    #[arg(long, value_name = "CONTRACT_ID")]
-    registry: String,
-    /// A deployed contract: the wasm it runs right now.
+    /// A deployed contract: the wasm it runs right now. If it stores a guard
+    /// policy, that policy is used and nothing else has to be named.
     #[arg(
         long,
         value_name = "CONTRACT_ID",
@@ -134,14 +153,29 @@ struct StatusArgs {
     )]
     contract: Option<String>,
     /// The hash of a wasm.
-    #[arg(long, value_name = "HEX")]
+    #[arg(long, value_name = "HEX", requires = "registry")]
     wasm_hash: Option<String>,
-    /// A verifier whose statements count (repeatable).
-    #[arg(long = "verifier", value_name = "ADDRESS", required = true)]
+    /// The Countersign registry contract, if not the contract's own choice.
+    #[arg(long, value_name = "CONTRACT_ID", requires = "verifiers")]
+    registry: Option<String>,
+    /// A verifier whose statements count (repeatable), if not the contract's
+    /// own choice.
+    #[arg(long = "verifier", value_name = "ADDRESS", requires = "registry")]
     verifiers: Vec<String>,
     /// How many of them must have reproduced the wasm from one recipe.
-    #[arg(long, default_value_t = 1)]
+    #[arg(long, default_value_t = 1, requires = "registry")]
     threshold: u32,
+    #[command(flatten)]
+    chain: Chain,
+}
+
+#[derive(Args)]
+struct RequestArgs {
+    #[command(flatten)]
+    target: Target,
+    /// The Countersign registry contract.
+    #[arg(long, value_name = "CONTRACT_ID")]
+    registry: String,
     #[command(flatten)]
     chain: Chain,
 }
@@ -164,6 +198,8 @@ fn main() -> ExitCode {
         Cmd::Build(args) => build(args),
         Cmd::Verify(args) => verify(args),
         Cmd::Status(args) => status(args),
+        Cmd::Request(args) => request(args),
+        Cmd::Watch(args) => watch::watch(args),
     };
     match result {
         Ok(code) => ExitCode::from(code),
@@ -185,13 +221,6 @@ fn print_json(value: &serde_json::Value) {
     );
 }
 
-fn is_hash(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
 fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
@@ -203,42 +232,10 @@ fn work_dir() -> Result<tempfile::TempDir, Failure> {
         .map_err(|e| format!("cannot create a working directory: {e}"))
 }
 
-/// The bytes of the wasm the arguments point at.
-fn load(target: &Target, chain: &Chain) -> Result<Vec<u8>, Failure> {
-    if let Some(path) = &target.wasm {
-        return fs::read(path).map_err(|e| format!("{}: {e}", path.display()));
-    }
-    let dir = work_dir()?;
-    let file = dir.path().join("fetched.wasm");
-    let mut arguments = vec!["contract".to_string(), "fetch".to_string()];
-    if let Some(hash) = &target.wasm_hash {
-        if !is_hash(hash) {
-            return Err(format!(
-                "{hash:?} is not a wasm hash (64 lowercase hex digits)"
-            ));
-        }
-        arguments.extend(["--wasm-hash".to_string(), hash.clone()]);
-    } else if let Some(contract) = &target.contract {
-        arguments.extend(["--id".to_string(), contract.clone()]);
-    }
-    arguments.extend(chain.flags(false));
-    arguments.extend(["--out-file".to_string(), file.display().to_string()]);
-    stellar(&arguments)?;
-    let bytes = fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    if let Some(hash) = &target.wasm_hash {
-        if hex::encode(sha256(&bytes)) != *hash {
-            return Err(format!(
-                "the network returned a wasm whose hash is not {hash}"
-            ));
-        }
-    }
-    Ok(bytes)
-}
-
 // ---------------------------------------------------------------- commands
 
 fn recipe(args: RecipeArgs) -> Result<u8, Failure> {
-    let wasm = load(&args.target, &args.chain)?;
+    let wasm = args.target.load(&args.chain)?;
     let entries = meta::entries(&wasm).map_err(|e| e.to_string())?;
     let wasm_hash = hex::encode(sha256(&wasm));
     match Recipe::from_meta(&entries).map_err(|e| e.to_string())? {
@@ -354,252 +351,32 @@ fn build(args: BuildArgs) -> Result<u8, Failure> {
     Ok(DONE)
 }
 
-/// Download the archive a recipe points at. Only https, only to `dir`.
-fn download(uri: &str, dir: &Path) -> Result<PathBuf, Failure> {
-    if !uri.starts_with("https://") {
-        return Err(format!(
-            "the recipe's source_uri is {uri}; only https addresses are downloaded. Fetch the archive yourself and pass it with --source."
-        ));
-    }
-    let partial = dir.join("download");
-    say(&format!("downloading {uri}"));
-    let status = Command::new("curl")
-        .args(["--fail", "--location", "--silent", "--show-error"])
-        .args(["--proto", "=https", "--proto-redir", "=https"])
-        .args(["--max-filesize", "268435456", "--max-time", "900"])
-        .arg("--output")
-        .arg(&partial)
-        .arg("--")
-        .arg(uri)
-        .stdin(Stdio::null())
-        .status()
-        .map_err(|e| format!("cannot run `curl`: {e}"))?;
-    if !status.success() {
-        return Err(format!("could not download {uri} ({status})"));
-    }
-    // The unpacker goes by the file's name; name it by what it starts with.
-    let mut start = [0u8; 2];
-    let gzipped = {
-        use std::io::Read;
-        let mut file = fs::File::open(&partial).map_err(|e| e.to_string())?;
-        file.read_exact(&mut start).is_ok() && start == [0x1f, 0x8b]
-    };
-    let archive = dir.join(if gzipped {
-        "source.tar.gz"
-    } else {
-        "source.tar"
-    });
-    fs::rename(&partial, &archive).map_err(|e| e.to_string())?;
-    Ok(archive)
-}
-
-/// The address a statement is made by.
-fn verifier_address(args: &VerifyArgs) -> Result<String, Failure> {
-    if let Some(address) = &args.verifier {
-        return Ok(address.clone());
-    }
-    let account = args
-        .chain
-        .source_account
-        .as_ref()
-        .ok_or("--attest needs --source-account: the identity that signs the statement")?;
-    if account.len() == 56 && account.starts_with('G') {
-        return Ok(account.clone());
-    }
-    Ok(stellar(&[
-        "keys".to_string(),
-        "public-key".to_string(),
-        account.clone(),
-    ])?
-    .stdout)
-}
-
-/// Record the outcome in the registry and read it back.
-fn attest(
-    args: &VerifyArgs,
-    registry: &str,
-    wasm_hash: &str,
-    recipe: &Recipe,
-    built: Option<&str>,
-) -> Result<serde_json::Value, Failure> {
-    let chain = &args.chain;
-    let verifier = verifier_address(args)?;
-    let recipe_id = hex::encode(recipe.id());
-    let mut transactions = serde_json::Map::new();
-
-    let known = invoke(
-        chain,
-        registry,
-        false,
-        "recipe",
-        &[("recipe_id", recipe_id.clone())],
-    )?;
-    if parsed(&known, "recipe")?.is_null() {
-        say("the registry does not have this recipe yet; adding it");
-        let proposed = invoke(
-            chain,
-            registry,
-            true,
-            "propose",
-            &[("recipe", recipe.to_json().to_string())],
-        )?;
-        if parsed(&proposed, "propose")?.as_str() != Some(recipe_id.as_str()) {
-            return Err(format!(
-                "the registry gave this recipe another id than {recipe_id}: {}",
-                proposed.stdout
-            ));
-        }
-        transactions.insert("propose".to_string(), json!(proposed.transaction()));
-    }
-
-    let outcome = match built {
-        None => json!("Reproduced"),
-        Some(hash) => json!({ "Mismatch": hash }),
-    };
-    let statement_arguments = [
-        ("verifier", verifier.clone()),
-        ("wasm_hash", wasm_hash.to_string()),
-        ("recipe_id", recipe_id.clone()),
-        ("outcome", outcome.to_string()),
-    ];
-    let reading = [
-        ("verifier", verifier.clone()),
-        ("wasm_hash", wasm_hash.to_string()),
-    ];
-
-    // A submission can be dropped on the way; what counts is what the
-    // registry says afterwards.
-    let mut last_failure = String::new();
-    for attempt in 1..=2 {
-        match invoke(chain, registry, true, "attest", &statement_arguments) {
-            Ok(sent) => {
-                transactions.insert("attest".to_string(), json!(sent.transaction()));
-            }
-            Err(failure) => last_failure = failure,
-        }
-        let recorded = parsed(
-            &invoke(chain, registry, false, "statement", &reading)?,
-            "statement",
-        )?;
-        if recorded["recipe_id"].as_str() == Some(recipe_id.as_str())
-            && recorded["outcome"] == outcome
-        {
-            return Ok(json!({
-                "registry": registry,
-                "verifier": verifier,
-                "statement": recorded,
-                "transactions": transactions,
-            }));
-        }
-        if attempt == 1 {
-            say("the registry does not show the statement yet; sending it once more");
-        }
-    }
-    Err(format!(
-        "the statement was sent but the registry does not show it. {last_failure}"
-    ))
-}
-
 fn verify(args: VerifyArgs) -> Result<u8, Failure> {
-    let wasm = load(&args.target, &args.chain)?;
-    let wasm_hash = hex::encode(sha256(&wasm));
-    let entries = meta::entries(&wasm).map_err(|e| e.to_string())?;
-
+    let wasm = args.target.load(&args.chain)?;
     let recipe = match (&args.recipe_id, &args.registry) {
-        (Some(id), Some(registry)) => {
-            let answer = invoke(&args.chain, registry, false, "recipe", &[("recipe_id", id.clone())])?;
-            let value = parsed(&answer, "recipe")?;
-            if value.is_null() {
-                return Err(format!("the registry has no recipe {id}"));
-            }
-            let recipe = Recipe::from_json(&value).map_err(|e| e.to_string())?;
-            if hex::encode(recipe.id()) != *id {
-                return Err(format!("the recipe the network returned is not recipe {id}"));
-            }
-            recipe
-        }
-        _ => Recipe::from_meta(&entries).map_err(|e| e.to_string())?.ok_or(
-            "this wasm records no build recipe. If someone proposed one in the registry, name it with --recipe-id and --registry.",
-        )?,
+        (Some(id), Some(registry)) => Registry::new(&args.chain, registry).recipe(id)?,
+        _ => verify::recorded_recipe(&wasm)?,
     };
-    let recipe_id = hex::encode(recipe.id());
-    say(&format!("wasm    {wasm_hash}"));
-    say(&format!("recipe  {recipe_id}"));
-
-    let work = work_dir()?;
-    let built = (|| {
-        let archive = match (&args.source, recipe.source_uri()) {
-            (Some(path), _) => path.clone(),
-            (None, Some(uri)) => download(uri, work.path())?,
-            (None, None) => {
-                return Err(
-                    "the recipe names no source_uri; pass the archive with --source".to_string(),
-                )
-            }
-        };
-        let unpacked = work.path().join("source");
-        fs::create_dir(&unpacked).map_err(|e| e.to_string())?;
-        sandbox::build(
-            &args.container,
-            &recipe,
-            &replay::replayed_meta(&entries),
-            &archive,
-            &unpacked,
-        )
-    })();
-    clean_up(&args.container, recipe.bldimg(), work);
-    let sandbox::Built { products, ran } = built?;
-
-    let reproduced = products.iter().any(|p| hex::encode(p.hash) == wasm_hash);
-    let got = if reproduced {
-        None
-    } else {
-        let chosen = match (&args.artifact, products.as_slice()) {
-            (Some(path), _) => products.iter().find(|p| &p.path == path),
-            (None, [only]) => Some(only),
-            (None, _) => None,
-        };
-        match chosen {
-            Some(product) => Some(hex::encode(product.hash)),
-            None => {
-                print_json(
-                    &json!({ "wasm_hash": wasm_hash, "recipe_id": recipe_id, "outcome": "unclear", "built": products_json(&products) }),
-                );
-                return Err(format!(
-                    "the build wrote {} wasm files and none of them is the wasm being checked. Say which one to report with --artifact, or use a recipe that builds one contract.",
-                    products.len()
-                ));
-            }
-        }
-    };
-
-    let mut report = json!({
-        "wasm_hash": wasm_hash,
-        "recipe_id": recipe_id,
-        "recipe": recipe.to_json(),
-        "outcome": if reproduced { "reproduced" } else { "mismatch" },
-        "built": products_json(&products),
-        "ran_during_build": ran,
-    });
-    match &got {
-        None => say("REPRODUCED: the rebuild is byte-for-byte the wasm being checked"),
-        Some(hash) => say(&format!("MISMATCH: the rebuild has hash {hash}")),
-    }
+    let checked = check(
+        &wasm,
+        &recipe,
+        &args.source,
+        args.artifact.as_deref(),
+        &args.container,
+    )?;
+    let mut report = checked.to_json();
 
     if args.attest {
         let registry = args
             .registry
             .as_deref()
             .ok_or("--attest needs --registry")?;
-        let receipt = attest(&args, registry, &wasm_hash, &recipe, got.as_deref());
-        match receipt {
-            Ok(receipt) => {
-                say(&format!(
-                    "recorded in the registry at ledger {}",
-                    receipt["statement"]["ledger"]
-                ));
-                report["attested"] = receipt;
-            }
+        let verifier = match &args.verifier {
+            Some(address) => address.clone(),
+            None => args.chain.account_address()?,
+        };
+        match Registry::new(&args.chain, registry).attest(&verifier, &checked) {
+            Ok(receipt) => report["attested"] = receipt,
             Err(failure) => {
                 print_json(&report);
                 return Err(failure);
@@ -607,68 +384,104 @@ fn verify(args: VerifyArgs) -> Result<u8, Failure> {
         }
     }
     print_json(&report);
-    Ok(if reproduced { DONE } else { NO })
+    Ok(if checked.reproduced() { DONE } else { NO })
 }
 
 fn status(args: StatusArgs) -> Result<u8, Failure> {
-    // Reading needs some funded account to simulate as; a verifier will do.
-    let chain = args.chain.reading_as(&args.verifiers[0]);
-    let verifiers = json!(args.verifiers).to_string();
-    let (wasm_hash, tally) = match (&args.contract, &args.wasm_hash) {
-        (Some(contract), _) => {
-            let answer = invoke(
-                &chain,
-                &args.registry,
-                false,
-                "tally_contract",
-                &[("contract", contract.clone()), ("verifiers", verifiers)],
+    // Who to ask, and how many of them must agree: what the caller says, or
+    // else what the contract itself has stored.
+    let mut pending = None;
+    let (policy, from) = match (&args.registry, &args.contract) {
+        (Some(registry), _) => (
+            Policy {
+                notice: None,
+                registry: registry.clone(),
+                threshold: args.threshold,
+                verifiers: args.verifiers.clone(),
+            },
+            "you named",
+        ),
+        (None, Some(contract)) => {
+            let found = args.chain.contract(contract)?;
+            pending = found.pending;
+            let policy = found.policy.ok_or(
+                "this contract stores no guard policy. Say whom to ask with --registry and --verifier.",
             )?;
-            let value = parsed(&answer, "tally_contract")?;
-            (
-                value["wasm_hash"].as_str().unwrap_or_default().to_string(),
-                value["tally"].clone(),
-            )
+            (policy, "in the contract's policy")
         }
-        (None, Some(hash)) => {
-            let answer = invoke(
-                &chain,
-                &args.registry,
-                false,
-                "tally",
-                &[("wasm_hash", hash.clone()), ("verifiers", verifiers)],
-            )?;
-            (hash.clone(), parsed(&answer, "tally")?)
-        }
-        (None, None) => return Err("name a --contract or a --wasm-hash".to_string()),
+        (None, None) => return Err("name a --contract, or a --wasm-hash and a --registry".into()),
     };
 
-    let confirmations = tally["confirmations"].as_u64().unwrap_or(0);
-    let objections = tally["objections"].as_u64().unwrap_or(0);
-    let verified = confirmations >= u64::from(args.threshold) && objections == 0;
+    // Reading needs some funded account to simulate as; a verifier will do.
+    let chain = args.chain.reading_as(&policy.verifiers);
+    let registry = Registry::new(&chain, &policy.registry);
+    let (wasm_hash, tally) = match (&args.contract, &args.wasm_hash) {
+        (Some(contract), _) => registry.tally_contract(contract, &policy.verifiers)?,
+        (None, Some(hash)) => (hash.clone(), registry.tally(hash, &policy.verifiers)?),
+        (None, None) => return Err("name a --contract or a --wasm-hash".into()),
+    };
+
+    let count = |name: &str| tally[name].as_u64().unwrap_or(0);
+    let (confirmations, objections) = (count("confirmations"), count("objections"));
+    let threshold = policy.threshold;
+    let verified = confirmations >= u64::from(threshold) && objections == 0;
     print_json(&json!({
         "contract": args.contract,
         "wasm_hash": wasm_hash,
         "verified": verified,
-        "threshold": args.threshold,
+        "policy": policy.to_json(),
+        "pending_policy": pending.as_ref().map(|(effective_at, next)| {
+            json!({ "effective_at": effective_at, "policy": next.to_json() })
+        }),
         "tally": tally,
     }));
-    let named = args.verifiers.len();
+
+    let named = policy.verifiers.len();
     if verified {
         say(&format!(
-            "VERIFIED: {confirmations} of the {named} verifiers you named reproduced wasm {wasm_hash} from recipe {}; none objects",
+            "VERIFIED: {confirmations} of the {named} verifiers {from} reproduced wasm {wasm_hash} from recipe {}; none objects",
             tally["recipe_id"].as_str().unwrap_or("?")
         ));
-        Ok(DONE)
     } else if objections > 0 {
         say(&format!(
-            "NOT VERIFIED: {objections} of the {named} verifiers you named built something else from the recipe ({confirmations} reproduced it)"
+            "NOT VERIFIED: {objections} of the {named} verifiers {from} built something else from the recipe ({confirmations} reproduced it)"
         ));
-        Ok(NO)
     } else {
         say(&format!(
-            "NOT VERIFIED: {confirmations} of the {named} verifiers you named reproduced wasm {wasm_hash}; you asked for {}",
-            args.threshold
+            "NOT VERIFIED: {confirmations} of the {named} verifiers {from} reproduced wasm {wasm_hash}; it takes {threshold}"
         ));
-        Ok(NO)
     }
+    if let Some((effective_at, next)) = pending {
+        say(&format!(
+            "NOTE: other verifiers have been announced. From ledger time {effective_at} (unix seconds) the contract may switch to {} of: {}",
+            next.threshold,
+            next.verifiers.join(", ")
+        ));
+    }
+    Ok(if verified { DONE } else { NO })
+}
+
+fn request(args: RequestArgs) -> Result<u8, Failure> {
+    let wasm = args.target.load(&args.chain)?;
+    let recipe = verify::recorded_recipe(&wasm)?;
+    let wasm_hash = hex::encode(sha256(&wasm));
+    if args.target.wasm.is_some() && args.chain.wasm(&wasm_hash).is_err() {
+        return Err(format!(
+            "wasm {wasm_hash} is not on the network yet, so nobody could fetch it to compare. Put it there first with `stellar contract upload`."
+        ));
+    }
+    if recipe.source_uri().is_none() {
+        say("note: the recipe has no source_uri, so verifiers need the source archive from you");
+    }
+    let author = args.chain.account_address()?;
+    let transactions =
+        Registry::new(&args.chain, &args.registry).request(&author, &wasm_hash, &recipe)?;
+    say(&format!("asked: verifiers who follow {author} will see it"));
+    print_json(&json!({
+        "wasm_hash": wasm_hash,
+        "recipe_id": hex::encode(recipe.id()),
+        "author": author,
+        "transactions": transactions,
+    }));
+    Ok(DONE)
 }

@@ -1,8 +1,11 @@
 //! Everything on the network, by way of the `stellar` command. No key passes
 //! through here: the Stellar CLI finds it, signs and sends.
 
-use crate::{is_hash, Failure};
+use crate::{sha256, work_dir, Failure};
 use clap::Args;
+use countersign::events::{self, is_hash, Request};
+use countersign::policy;
+use std::fs;
 use std::process::{Command, Stdio};
 
 /// Where the Stellar CLI should look, and who it should act as.
@@ -44,14 +47,124 @@ impl Chain {
         flags
     }
 
-    /// The same network, read as `account`.
-    pub fn reading_as(&self, account: &str) -> Chain {
+    /// The same network, read as the first of `accounts` that can be the
+    /// source of a transaction, unless the caller already named one.
+    pub fn reading_as(&self, accounts: &[String]) -> Chain {
         let mut chain = self.clone();
         if chain.source_account.is_none() {
-            chain.source_account = Some(account.to_string());
+            chain.source_account = accounts
+                .iter()
+                .find(|account| account.starts_with('G'))
+                .cloned();
         }
         chain
     }
+
+    /// The address of the account that signs.
+    pub fn account_address(&self) -> Result<String, Failure> {
+        let account = self
+            .source_account
+            .as_ref()
+            .ok_or("this needs --source-account: the identity that signs")?;
+        if account.starts_with('G') && events::is_address(account) {
+            return Ok(account.clone());
+        }
+        Ok(stellar(&words(&["keys", "public-key", account]))?.stdout)
+    }
+
+    fn run(&self, command: &[&str]) -> Result<Ran, Failure> {
+        let mut arguments = words(command);
+        arguments.extend(self.flags(false));
+        stellar(&arguments)
+    }
+
+    fn fetch(&self, which: &[&str]) -> Result<Vec<u8>, Failure> {
+        let dir = work_dir()?;
+        let file = dir.path().join("fetched.wasm");
+        let path = file.display().to_string();
+        let mut command = vec!["contract", "fetch", "--out-file", &path];
+        command.extend(which);
+        self.run(&command)?;
+        fs::read(&file).map_err(|e| format!("{path}: {e}"))
+    }
+
+    /// A wasm installed on the network, by its hash.
+    pub fn wasm(&self, hash: &str) -> Result<Vec<u8>, Failure> {
+        if !is_hash(hash) {
+            return Err(format!(
+                "{hash:?} is not a wasm hash (64 lowercase hex digits)"
+            ));
+        }
+        let bytes = self.fetch(&["--wasm-hash", hash])?;
+        if hex::encode(sha256(&bytes)) != hash {
+            return Err(format!(
+                "the network returned a wasm whose hash is not {hash}"
+            ));
+        }
+        Ok(bytes)
+    }
+
+    /// The wasm a contract runs right now.
+    pub fn wasm_of(&self, contract: &str) -> Result<Vec<u8>, Failure> {
+        self.fetch(&["--id", contract])
+    }
+
+    /// What the ledger says about a contract: its code, and its guard policy.
+    pub fn contract(&self, id: &str) -> Result<policy::Contract, Failure> {
+        let ran = self.run(&[
+            "ledger",
+            "entry",
+            "fetch",
+            "contract-data",
+            "--contract",
+            id,
+            "--instance",
+        ])?;
+        policy::read(&ran.stdout).map_err(|failure| format!("{id}: {failure}"))
+    }
+
+    pub fn latest_ledger(&self) -> Result<u32, Failure> {
+        let ran = self.run(&["ledger", "latest", "--output", "json"])?;
+        parsed(&ran, "ledger latest")?["sequence"]
+            .as_u64()
+            .and_then(|sequence| u32::try_from(sequence).ok())
+            .ok_or_else(|| "the Stellar CLI does not say what the latest ledger is".to_string())
+    }
+
+    /// The requests published through a registry from ledger `first` to
+    /// ledger `last`.
+    pub fn requests(&self, registry: &str, first: u32, last: u32) -> Result<Vec<Request>, Failure> {
+        let mut found = Vec::new();
+        for start in events::windows(first, last) {
+            let ran = self.run(&[
+                "events",
+                "--id",
+                registry,
+                "--topic",
+                REQUESTED,
+                "--start-ledger",
+                &start.to_string(),
+                "--count",
+                "1000",
+                "--output",
+                "json",
+            ])?;
+            for request in events::requests(&ran.stdout) {
+                if !found.contains(&request) {
+                    found.push(request);
+                }
+            }
+        }
+        Ok(found)
+    }
+}
+
+/// The topics of the registry's `Requested` event: the symbol `requested`,
+/// then a wasm hash and an author, whichever they are.
+const REQUESTED: &str = "AAAADwAAAAlyZXF1ZXN0ZWQAAAA=,*,*";
+
+pub fn words(command: &[&str]) -> Vec<String> {
+    command.iter().map(|word| word.to_string()).collect()
 }
 
 /// What a run of the `stellar` command gave back.

@@ -1,0 +1,99 @@
+//! Reading a guarded contract's policy from the ledger, as the Stellar CLI
+//! prints it. The names and shapes are those of the `countersign-guard`
+//! library.
+
+use serde_json::Value;
+
+/// Who a contract trusts to rebuild code, and how many of them must agree.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Policy {
+    /// Seconds between announcing another policy and it taking effect.
+    /// `None`: this one cannot be replaced.
+    pub notice: Option<u64>,
+    pub registry: String,
+    pub threshold: u32,
+    pub verifiers: Vec<String>,
+}
+
+/// What the ledger says about a contract.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Contract {
+    /// The wasm it was given. `None` for one that runs whatever a reference
+    /// points at, or that is built into the network.
+    pub wasm_hash: Option<String>,
+    /// The guard's policy, if the contract stores one.
+    pub policy: Option<Policy>,
+    /// An announced policy, and the ledger time it can take effect.
+    pub pending: Option<(u64, Policy)>,
+}
+
+/// The value stored under a symbol, in a map or a contract's storage.
+fn field<'a>(entries: &'a Value, name: &str) -> Option<&'a Value> {
+    entries
+        .as_array()?
+        .iter()
+        .find(|entry| entry["key"]["symbol"] == name)
+        .map(|entry| &entry["val"])
+}
+
+/// A 64-bit number, which JSON writers print bare or in quotes.
+fn number(value: &Value) -> Option<u64> {
+    value.as_u64().or_else(|| value.as_str()?.parse().ok())
+}
+
+impl Policy {
+    fn from_value(value: &Value) -> Option<Policy> {
+        let map = &value["map"];
+        Some(Policy {
+            notice: match field(map, "notice") {
+                None => None,
+                Some(value) if value == "void" => None,
+                Some(value) => Some(number(&value["u64"])?),
+            },
+            registry: field(map, "registry")?["address"].as_str()?.to_string(),
+            threshold: u32::try_from(field(map, "threshold")?["u32"].as_u64()?).ok()?,
+            verifiers: field(map, "verifiers")?["vec"]
+                .as_array()?
+                .iter()
+                .map(|verifier| Some(verifier["address"].as_str()?.to_string()))
+                .collect::<Option<_>>()?,
+        })
+    }
+
+    pub fn to_json(&self) -> Value {
+        serde_json::json!({
+            "notice": self.notice,
+            "registry": self.registry,
+            "threshold": self.threshold,
+            "verifiers": self.verifiers,
+        })
+    }
+}
+
+/// Read what `stellar ledger entry fetch contract-data --instance` prints.
+pub fn read(printed: &str) -> Result<Contract, String> {
+    let answer: Value =
+        serde_json::from_str(printed).map_err(|e| format!("the ledger entry is not JSON: {e}"))?;
+    let instance = &answer["entries"][0]["val"]["contract_data"]["val"]["contract_instance"];
+    if instance.is_null() {
+        return Err("there is no such contract on this network".to_string());
+    }
+    let storage = &instance["storage"];
+    let unreadable = "the contract stores a guard policy this tool cannot read";
+    let policy = field(storage, "cs_policy")
+        .map(|value| Policy::from_value(value).ok_or(unreadable))
+        .transpose()?;
+    let pending = field(storage, "cs_next")
+        .map(|value| {
+            let effective_at = number(&field(&value["map"], "effective_at")?["u64"])?;
+            let policy = Policy::from_value(field(&value["map"], "policy")?)?;
+            Some((effective_at, policy))
+        })
+        .map(|pending| pending.ok_or(unreadable))
+        .transpose()?;
+    Ok(Contract {
+        wasm_hash: instance["executable"]["wasm"].as_str().map(str::to_string),
+        policy,
+        pending,
+    })
+}

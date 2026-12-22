@@ -5,6 +5,7 @@
 //! dependencies its lock file names are fetched first, then the network is
 //! taken away, and only then is anything compiled.
 
+use crate::chain::words;
 use crate::{say, Failure};
 use clap::Args;
 use countersign::recipe::Recipe;
@@ -71,10 +72,6 @@ impl Drop for Sandbox<'_> {
             .stderr(Stdio::null())
             .status();
     }
-}
-
-fn words(command: &[&str]) -> Vec<String> {
-    command.iter().map(|word| word.to_string()).collect()
 }
 
 impl<'a> Sandbox<'a> {
