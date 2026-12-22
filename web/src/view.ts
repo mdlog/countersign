@@ -52,8 +52,9 @@ function facts(report: ContractReport): HTMLElement {
           ...row("Built from source archive", h("span", { class: "id" }, recipe.sourceSha256)),
           ...row(
             "With",
-            h("span", { class: "id" }, recipe.image),
-            recipe.options.length ? h("span", { class: "id" }, ` ${recipe.options.join(" ")}`) : "",
+            ...[...recipe.image.split("@"), recipe.options.join(" ")]
+              .filter(Boolean)
+              .map((part) => h("span", { class: "id part" }, part)),
           ),
         ]
       : []),

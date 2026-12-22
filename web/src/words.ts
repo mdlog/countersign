@@ -103,7 +103,7 @@ export function attemptVerdict(attempt: Attempt): Verdict {
     return {
       tone: "good",
       title: "The vault would accept",
-      detail: "Enough verifiers reproduced this code and none objects, so the upgrade goes through.",
+      detail: "Enough verifiers reproduced this code and none objects, so the upgrade would go through.",
     };
   }
   const reason = attempt.code === null ? undefined : REASONS[attempt.code];

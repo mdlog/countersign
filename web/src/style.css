@@ -123,6 +123,10 @@ main > section + section {
   overflow-wrap: anywhere;
 }
 
+.part {
+  display: block;
+}
+
 /* Asking */
 
 .ask {

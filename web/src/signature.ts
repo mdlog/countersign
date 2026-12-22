@@ -13,17 +13,18 @@ export function strokes(key: Uint8Array): string {
     return low + (byte / 255) * (high - low);
   };
   const round = (value: number) => Math.round(value * 10) / 10;
-  const loops = 6;
+  const loops = 4 + ((key[29] ?? 0) % 4);
   const baseline = 38;
   let x = 10;
   let path = `M${round(x)} ${round(pick(0, 24, 44))}`;
   for (let loop = 0; loop < loops; loop++) {
     const at = 1 + loop * 4;
-    const step = pick(at, 16, 34);
-    // The first letters stand tall, the rest run on, as in handwriting.
-    const reach = loop < 2 ? pick(at + 1, 22, 34) : pick(at + 1, 4, 18);
-    const dip = pick(at + 2, -4, loop === 3 ? 14 : 5);
-    const lean = pick(at + 3, -9, 12);
+    const step = pick(at, 12, 38) * (6 / loops) * 0.9;
+    // One letter stands tall at the start, and perhaps one more further on.
+    const tall = loop === 0 || loop === (key[30] ?? 0) % loops;
+    const reach = tall ? pick(at + 1, 22, 36) : pick(at + 1, 3, 18);
+    const dip = pick(at + 2, -5, loop === (key[31] ?? 0) % loops ? 16 : 4);
+    const lean = pick(at + 3, -14, 16);
     path +=
       ` C${round(x + step * 0.2 + lean)} ${round(baseline - reach)},` +
       ` ${round(x + step * 0.9 + lean)} ${round(baseline - reach * 0.9)},` +
@@ -32,7 +33,7 @@ export function strokes(key: Uint8Array): string {
       ` ${round(x + step)} ${round(baseline - pick(at + 2, 0, 8))}`;
     x += step;
   }
-  const tail = pick(27, -10, 8);
+  const tail = pick(27, -14, 10);
   path += ` q${round(pick(28, 10, 22))} ${round(tail)}, ${round(WIDTH - 12 - x)} ${round(tail / 2)}`;
   return path;
 }
