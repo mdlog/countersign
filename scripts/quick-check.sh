@@ -23,6 +23,12 @@ expect() { # expect <what it shows> <text> <answer>
   ok "$1"
 }
 
+two_or_more() { # two_or_more <what it shows> <which count> <answer>
+  # The policy asks for two. Another verifier may have joined them since.
+  grep -qE "\"$2\":([2-9]|1[0-6])[,}]" <<<"$3" || { echo "$3" >&2; fail "expected two or more $2 in the answer above"; }
+  ok "$1"
+}
+
 echo "registry $REGISTRY"
 echo "vault    $VAULT"
 POLICY="$(ask "$VAULT" policy)"
@@ -30,9 +36,9 @@ VERIFIERS="$(grep -o '"verifiers":\[[^]]*\]' <<<"$POLICY" | cut -d: -f2-)"
 RUNNING="$(ask "$REGISTRY" tally_contract --contract "$VAULT" --verifiers "$VERIFIERS")"
 expect "the vault runs version 2 of its code" "$(known v2)" "$RUNNING"
 expect "no verifier objects to that code" '"objections":0' "$RUNNING"
-expect "two verifiers reproduced it" '"confirmations":2' "$RUNNING"
+two_or_more "at least two verifiers reproduced it" confirmations "$RUNNING"
 IMPOSTOR="$(known impostor)"
-expect "both object to the altered code" '"objections":2' "$(ask "$REGISTRY" tally --wasm_hash "$IMPOSTOR" --verifiers "$VERIFIERS")"
+two_or_more "at least two object to the altered code" objections "$(ask "$REGISTRY" tally --wasm_hash "$IMPOSTOR" --verifiers "$VERIFIERS")"
 expect "the vault refuses its own admin the altered code" '#5806' "$(ask "$VAULT" upgrade --new_wasm_hash "$IMPOSTOR" || true)"
 expect "the vault refuses code nobody has looked at" '#5806' "$(ask "$VAULT" upgrade --new_wasm_hash "$(printf '07%.0s' $(seq 32))" || true)"
 if REPLY="$(ask "$VAULT" upgrade --new_wasm_hash "$(known v1)")"; then

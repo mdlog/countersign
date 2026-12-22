@@ -2,7 +2,7 @@
 
 **A Stellar contract that refuses to run new code until people it trusts have rebuilt that code from source.**
 
-![The page showing the example vault: two verifiers have signed for its code](docs/page.png)
+![The page showing the example vault: three verifiers have signed for its code](docs/page.png)
 
 Whoever controls an upgradeable contract can swap its code for anything. The people whose money is in it see a new hash and nothing else. Countersign lets the contract itself ask first: verifiers rebuild the new code from its source and record on the ledger whether they got the same bytes, and the contract will not upgrade unless enough of the verifiers it named did, and none got something else.
 
@@ -116,13 +116,14 @@ From a run of `./scripts/demo.sh` at commit `c4262c5` on 2026-12-22, on my own m
 | Vault, now running version 2 | [`CCSATPYMBKJKMBIEHUSPJBNIHXH2V3V3RM4MJIXLHHQ3A6EJ4AAKG56D`](https://stellar.expert/explorer/testnet/contract/CCSATPYMBKJKMBIEHUSPJBNIHXH2V3V3RM4MJIXLHHQ3A6EJ4AAKG56D) |
 | Verifier A | [`GAPRFGVUT37242EJO5NG5Z2IMRZYOC7RBF3GPPPY2CMF2OQDVHVWHJYB`](https://stellar.expert/explorer/testnet/account/GAPRFGVUT37242EJO5NG5Z2IMRZYOC7RBF3GPPPY2CMF2OQDVHVWHJYB) |
 | Verifier B | [`GCEU5PCXOHXIKVNP6E2ZQ7C6KR7FBK4HCGVE5UM5CGJNZL6QT7IOSCIP`](https://stellar.expert/explorer/testnet/account/GCEU5PCXOHXIKVNP6E2ZQ7C6KR7FBK4HCGVE5UM5CGJNZL6QT7IOSCIP) |
+| Verifier C | [`GAC7C7Y3RQVNAQEYMTFFRUKQAUOC2BRGLPUBQ54KSMQP5FESUTVLDHCA`](https://stellar.expert/explorer/testnet/account/GAC7C7Y3RQVNAQEYMTFFRUKQAUOC2BRGLPUBQ54KSMQP5FESUTVLDHCA) |
 | Version 2, accepted | wasm `aa668f605b2f2c0ba742257e496455f2ecb03e0f663d1a75c218d75d0d7c5e69` |
 | The impostor, refused | wasm `38ef130ee7b2f7a652fd4229c4568abeb4bfd0edf34181c8b799f1978c4929f3` |
 | The upgrade | transaction [`89d87f03ede6b589ac609b921df13d8b5ae952b2ef162c41d4b92089150521df`](https://stellar.expert/explorer/testnet/tx/89d87f03ede6b589ac609b921df13d8b5ae952b2ef162c41d4b92089150521df) |
 | New verifiers announced, then adopted | transactions [`71e3afdc…`](https://stellar.expert/explorer/testnet/tx/71e3afdc35bf23729ea7efad42f693d14d760119ace3e7671ff5ddc8a4e0f2f9) and [`5b607997…`](https://stellar.expert/explorer/testnet/tx/5b607997ba9564c88150cc115a80f22e56f22ab1a018c98b205efbd719e12416) |
 
 <details>
-<summary>The eight statements, as transactions</summary>
+<summary>The eleven statements, as transactions</summary>
 
 | Verifier | About | Said | Transaction |
 |---|---|---|---|
@@ -134,6 +135,11 @@ From a run of `./scripts/demo.sh` at commit `c4262c5` on 2026-12-22, on my own m
 | B | the vault, first version | reproduced | [`31adeb472439aeccded72ddb8c8e826319cc0abf9e438e9bbd4a6df578a05550`](https://stellar.expert/explorer/testnet/tx/31adeb472439aeccded72ddb8c8e826319cc0abf9e438e9bbd4a6df578a05550) |
 | B | the impostor | got a different wasm | [`c8979d26cf6bfbab700b890ec13c52fcf80cf3a53125a92439915eb3ab0123e4`](https://stellar.expert/explorer/testnet/tx/c8979d26cf6bfbab700b890ec13c52fcf80cf3a53125a92439915eb3ab0123e4) |
 | B | the vault, version 2 | reproduced | [`e73ae5207f7a3993f5067c0f45b9eae6989d9d5b9c4fd373dea21923326be935`](https://stellar.expert/explorer/testnet/tx/e73ae5207f7a3993f5067c0f45b9eae6989d9d5b9c4fd373dea21923326be935) |
+| C | the registry | reproduced | [`3a809b37736a0edf7fa84361e7152d4ede300b9e0dd8fa2088f475aee0983f84`](https://stellar.expert/explorer/testnet/tx/3a809b37736a0edf7fa84361e7152d4ede300b9e0dd8fa2088f475aee0983f84) |
+| C | the vault, version 2 | reproduced | [`3080408092a25afaa80f806fe01b378747d8f247209eaab8e241dcedec2b43a2`](https://stellar.expert/explorer/testnet/tx/3080408092a25afaa80f806fe01b378747d8f247209eaab8e241dcedec2b43a2) |
+| C | the impostor | got a different wasm | [`d840792acdbd76e3a8a46db1d759f2bf7bacbe464ee2d1f936424d7776ad70cc`](https://stellar.expert/explorer/testnet/tx/d840792acdbd76e3a8a46db1d759f2bf7bacbe464ee2d1f936424d7776ad70cc) |
+
+A and B are from the demo. C was added by its step 5, and made these three later, by way of the GitHub Action's steps run by hand. All three are mine.
 
 </details>
 
@@ -147,7 +153,7 @@ A refused upgrade leaves no transaction: the network refuses it in simulation an
 |---|---|
 | Works, and the demo does it on testnet | Recipes, requests and statements; tallies for a wasm and for a live contract; the guard refusing and accepting; objections; changing verifiers after notice; `build`, `verify`, `request`, `watch --once`, `status`; the page |
 | Works, covered by tests only | Retracting and renewing a statement; the separate error for "enough agree but one objects"; policies of up to 16 verifiers; a policy that can never change; the OpenZeppelin example |
-| Simulated | Independence. Both of the demo's verifiers run on one machine. Independent verifiers are different people's machines, and nothing here makes two accounts independent |
+| Simulated | Independence. All of the verifiers here run on one machine. Independent verifiers are different people's machines, and nothing here makes two accounts independent |
 | Not done | An audit. Mainnet. A public download link in this deployment's recipes (the archive is `git archive` of the commit above). Recipes with a build command of their own, and `.zip` archives: the registry stores the former, and the tool rebuilds neither |
 | Not tried | The GitHub Action on GitHub itself (its steps were run by hand). Rebuilding on ARM or macOS, or with rootless Docker or Podman |
 
