@@ -2,7 +2,7 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { h, svg } from "./dom";
 import type { CodeReport, ContractReport, NetworkName, VerifierSays } from "./ledger";
 import { HEIGHT, WIDTH, strokes } from "./signature";
-import { codeVerdict, isObjection, policyChanges, policySentence, saidSentence, short, strangeRegistryVerdict, unguardedVerdict, type Verdict } from "./words";
+import { codeVerdict, isObjection, oddPolicyVerdict, policyChanges, policySentence, saidSentence, short, strangeRegistryVerdict, unguardedVerdict, type Verdict } from "./words";
 
 const keyOf = (address: string): Uint8Array =>
   address.startsWith("G") ? StrKey.decodeEd25519PublicKey(address) : StrKey.decodeContract(address);
@@ -69,6 +69,7 @@ function facts(report: ContractReport): HTMLElement {
 
 function judge(report: ContractReport): Verdict {
   const { policy, code } = report;
+  if (report.oddPolicy) return oddPolicyVerdict;
   if (!policy || !report.wasmHash) return unguardedVerdict(report);
   return code ? codeVerdict(policy, code.tally) : strangeRegistryVerdict(policy);
 }
@@ -97,7 +98,7 @@ export function contractSheet(report: ContractReport): HTMLElement {
         ),
       ),
     facts(report),
-    code && signatures(code, report.network),
-    policy && h("p", { class: "rule" }, policySentence(policy)),
+    code && !report.oddPolicy && signatures(code, report.network),
+    policy && !report.oddPolicy && h("p", { class: "rule" }, policySentence(policy)),
   );
 }

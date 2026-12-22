@@ -205,6 +205,34 @@ fn a_full_page_of_events_is_followed_by_the_next() {
     assert_eq!(events::next_page("No events", 1), None);
 }
 
+/// A contract that never calls the guard can store what it likes under the
+/// guard's name. "0 of 3 verifiers" must not come out as verified.
+#[test]
+fn a_policy_the_guard_would_never_accept_is_an_error() {
+    let read = |value: serde_json::Value| {
+        let storage = serde_json::json!([{"key": {"symbol": "cs_policy"}, "val": value}]);
+        policy::read(&entry(serde_json::json!({ "wasm": WASM }), storage))
+    };
+    let void = serde_json::json!("void");
+    assert_eq!(
+        policy::MAX_VERIFIERS,
+        countersign_interface::MAX_VERIFIERS as usize
+    );
+    let many: Vec<&str> = vec![A; 17];
+    assert!(read(policy_value(2, &[A, B], void.clone())).is_ok());
+    for (threshold, verifiers) in [
+        (0, &[A, B][..]),
+        (3, &[A, B][..]),
+        (0, &[][..]),
+        (2, &[A, A][..]),
+        (1, &many[..]),
+    ] {
+        let read = read(policy_value(threshold, verifiers, void.clone()));
+        assert!(read.is_err(), "{threshold} of {verifiers:?}");
+    }
+    assert!(read(serde_json::json!({"u32": 1})).is_err());
+}
+
 /// The same verifiers at another registry are worth nothing: that registry
 /// can say whatever its author likes in their name.
 #[test]

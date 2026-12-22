@@ -99,12 +99,12 @@ The other checks:
 | Command | Time | |
 |---|---|---|
 | `./scripts/quick-check.sh` | half a minute | what the deployed contracts say and refuse |
-| `./scripts/check.sh` | under a minute once compiled | format, lints as errors, 271 tests |
+| `./scripts/check.sh` | under a minute once compiled | format, lints as errors, 272 tests |
 | `./scripts/verify-deployed.sh` | a minute | rebuilds the deployed contracts from this repository and compares bytes |
 | `cargo test -p stellar-countersign --test sandbox -- --ignored` | seconds | what a hostile build can and cannot do (Docker) |
 | `./scripts/prove-cache-refusal.sh` | 3 to 6 minutes | [fools a naive rebuild, and not this one](docs/rebuilding.md) |
 | `./scripts/measure.sh` | a few minutes | [what each call costs](docs/cost.md) |
-| `cd web && npm ci && npm test` | seconds | the page's 22 tests |
+| `cd web && npm ci && npm test` | seconds | the page's 24 tests |
 
 ## On testnet
 

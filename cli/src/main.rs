@@ -163,7 +163,7 @@ struct StatusArgs {
     #[arg(long = "verifier", value_name = "ADDRESS", requires = "registry")]
     verifiers: Vec<String>,
     /// How many of them must have reproduced the wasm from one recipe.
-    #[arg(long, default_value_t = 1, requires = "registry")]
+    #[arg(long, default_value_t = 1, requires = "registry", value_parser = clap::value_parser!(u32).range(1..))]
     threshold: u32,
     #[command(flatten)]
     chain: Chain,

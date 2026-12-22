@@ -65,6 +65,8 @@ export interface ContractReport {
   facts: WasmFacts | null;
   policy: Policy | null;
   pending: { effectiveAt: bigint; policy: Policy } | null;
+  /** It stores something under the guard's names that the guard would never store. */
+  oddPolicy: boolean;
   /**
    * What the policy's verifiers say. `null` without a policy, and when the
    * policy names a registry that does not run code this page knows: such a
@@ -85,13 +87,34 @@ export const isContractId = (text: string): boolean => StrKey.isValidContract(te
 
 type Native = Record<string, unknown>;
 
-export function toPolicy(value: Native): Policy {
-  return {
-    notice: value.notice === undefined || value.notice === null ? null : BigInt(value.notice as bigint),
-    registry: value.registry as string,
-    threshold: Number(value.threshold),
-    verifiers: value.verifiers as string[],
-  };
+/** The most verifiers the guard lets a policy name. */
+const MAX_VERIFIERS = 16;
+
+const isAddress = (value: unknown): value is string =>
+  typeof value === "string" && (StrKey.isValidEd25519PublicKey(value) || StrKey.isValidContract(value));
+
+/**
+ * The policy stored in a contract, or `null` for anything the guard would
+ * refuse to store. A contract that does not use the guard can put what it
+ * likes under the guard's name, and "0 of 3 verifiers" must not pass for a
+ * quorum.
+ */
+export function toPolicy(value: unknown): Policy | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { notice = null, registry, threshold, verifiers } = value as Native;
+  if (notice !== null && typeof notice !== "bigint") return null;
+  if (typeof registry !== "string" || !StrKey.isValidContract(registry)) return null;
+  if (!Array.isArray(verifiers) || !verifiers.every(isAddress)) return null;
+  if (verifiers.length > MAX_VERIFIERS || new Set(verifiers).size !== verifiers.length) return null;
+  if (typeof threshold !== "number" || threshold < 1 || threshold > verifiers.length) return null;
+  return { notice, registry, threshold, verifiers };
+}
+
+function toPending(value: unknown): ContractReport["pending"] {
+  if (typeof value !== "object" || value === null) return null;
+  const { effective_at: effectiveAt, policy: stored } = value as Native;
+  const policy = toPolicy(stored);
+  return policy && typeof effectiveAt === "bigint" ? { effectiveAt, policy } : null;
 }
 
 export function toSaid(value: Native | null | undefined): Said {
@@ -132,6 +155,21 @@ export function factsOf(code: Uint8Array): WasmFacts | null {
   }
 }
 
+/**
+ * Ask again when a request fails on its way: a public server drops one now and
+ * then, and a page is made of ten. Only for reading, which does no harm twice.
+ */
+export async function patiently<T>(ask: () => Promise<T>, waits: readonly number[] = [300, 1200]): Promise<T> {
+  for (const wait of waits) {
+    try {
+      return await ask();
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+  return ask();
+}
+
 export class Ledger {
   readonly server: rpc.Server;
   /**
@@ -153,7 +191,7 @@ export class Ledger {
       .addOperation(new Contract(contract).call(name, ...args))
       .setTimeout(60)
       .build();
-    return this.server.simulateTransaction(transaction);
+    return patiently(() => this.server.simulateTransaction(transaction));
   }
 
   private async call(source: string, contract: string, name: string, args: xdr.ScVal[]): Promise<unknown> {
@@ -185,7 +223,7 @@ export class Ledger {
 
   /** The instance entry of a contract: which code it runs, and what it stores. */
   private async instance(id: string) {
-    const found = await this.server.getLedgerEntries(new Contract(id).getFootprint());
+    const found = await patiently(() => this.server.getLedgerEntries(new Contract(id).getFootprint()));
     const entry = found.entries[0]?.val;
     if (entry?.type !== "contractData" || entry.contractData.val.type !== "scvContractInstance") return null;
     return { latestLedger: found.latestLedger, instance: entry.contractData.val.instance };
@@ -201,13 +239,13 @@ export class Ledger {
     const found = await this.instance(id);
     if (!found) throw new Problem(`There is no contract ${id} on ${this.network}.`);
     const { executable, storage } = found.instance;
-    const stored = (name: string): Native | null => {
+    const stored = (name: string): unknown => {
       const item = storage?.find(({ key }) => key.type === "scvSymbol" && scValToNative(key) === name);
-      return item ? (scValToNative(item.val) as Native) : null;
+      return item && scValToNative(item.val);
     };
     const wasmHash = executable.type === "contractExecutableWasm" ? hex(executable.wasmHash.value) : null;
     const [current, next] = [stored("cs_policy"), stored("cs_next")];
-    const policy = current ? toPolicy(current) : null;
+    const [policy, pending] = [toPolicy(current), toPending(next)];
     const [facts, code] = await Promise.all([
       wasmHash ? this.facts(wasmHash) : null,
       wasmHash && policy && (await this.isKnownRegistry(policy.registry)) ? this.code(wasmHash, policy) : null,
@@ -218,9 +256,8 @@ export class Ledger {
       wasmHash,
       facts,
       policy,
-      pending: next
-        ? { effectiveAt: BigInt(next.effective_at as bigint), policy: toPolicy(next.policy as Native) }
-        : null,
+      pending,
+      oddPolicy: (current !== undefined && !policy) || (next !== undefined && !pending),
       code,
       latestLedger: found.latestLedger,
     };
@@ -228,7 +265,7 @@ export class Ledger {
 
   private async facts(hash: string): Promise<WasmFacts | null> {
     const key = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: new xdr.Hash(unhex(hash)) }));
-    const found = await this.server.getLedgerEntries(key);
+    const found = await patiently(() => this.server.getLedgerEntries(key));
     const entry = found.entries[0]?.val;
     return entry?.type === "contractCode" ? factsOf(entry.contractCode.code) : null;
   }

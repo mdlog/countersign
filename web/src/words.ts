@@ -147,6 +147,13 @@ export function unguardedVerdict(report: ContractReport): Verdict {
   return { tone: "open", title: "No verifiers named", detail: `${recorded} ${replace}` };
 }
 
+/** For a contract that stores what the guard would never store. */
+export const oddPolicyVerdict: Verdict = {
+  tone: "bad",
+  title: "Its policy is not a real one",
+  detail: "The contract stores something under the guard’s name that the guard would never accept, such as a rule that no verifier has to be asked. So it does not use the guard, and nothing it says about verifiers can be relied on.",
+};
+
 /** For a contract whose policy asks a registry this page does not know. */
 export function strangeRegistryVerdict(policy: Policy): Verdict {
   return {

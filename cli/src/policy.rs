@@ -3,6 +3,10 @@
 //! library.
 
 use serde_json::Value;
+use std::collections::BTreeSet;
+
+/// The most verifiers a policy may name.
+pub const MAX_VERIFIERS: usize = 16;
 
 /// Who a contract trusts to rebuild code, and how many of them must agree.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -42,9 +46,12 @@ fn number(value: &Value) -> Option<u64> {
 }
 
 impl Policy {
+    /// `None` for anything the guard would refuse to store. A contract that
+    /// does not use the guard can put what it likes under the guard's name,
+    /// and "0 of 3 verifiers" must not pass for a quorum.
     fn from_value(value: &Value) -> Option<Policy> {
         let map = &value["map"];
-        Some(Policy {
+        let policy = Policy {
             notice: match field(map, "notice") {
                 None => None,
                 Some(value) if value == "void" => None,
@@ -57,7 +64,13 @@ impl Policy {
                 .iter()
                 .map(|verifier| Some(verifier["address"].as_str()?.to_string()))
                 .collect::<Option<_>>()?,
-        })
+        };
+        let named = policy.verifiers.len();
+        let distinct: BTreeSet<&String> = policy.verifiers.iter().collect();
+        let sound = named <= MAX_VERIFIERS
+            && distinct.len() == named
+            && (1..=named).contains(&(policy.threshold as usize));
+        sound.then_some(policy)
     }
 
     pub fn to_json(&self) -> Value {
@@ -125,7 +138,8 @@ pub fn wasm_hash(printed: &str) -> Result<Option<String>, String> {
 pub fn read(printed: &str) -> Result<Contract, String> {
     let instance = instance(printed)?;
     let storage = &instance["storage"];
-    let unreadable = "the contract stores a guard policy this tool cannot read";
+    let unreadable =
+        "it stores a policy that the guard would never accept, so nothing it says can be relied on";
     let policy = field(storage, "cs_policy")
         .map(|value| Policy::from_value(value).ok_or(unreadable))
         .transpose()?;

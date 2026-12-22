@@ -31,6 +31,7 @@ describe("what the page says", () => {
       facts: { recipe: null, canReplaceItself: true },
       policy: null,
       pending: null,
+      oddPolicy: false,
       code: null,
       latestLedger: 1,
     };
@@ -78,6 +79,7 @@ describe("what the page says", () => {
       facts: null,
       policy: null,
       pending: null,
+      oddPolicy: false,
       code: null,
       latestLedger: 1,
     };

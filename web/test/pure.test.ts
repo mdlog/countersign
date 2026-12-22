@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { errorCode, factsOf, isContractId, isVerified, toPolicy, toSaid } from "../src/ledger";
+import { errorCode, factsOf, isContractId, isVerified, patiently, toPolicy, toSaid } from "../src/ledger";
 import { strokes } from "../src/signature";
 import { hex, readWasm, unhex } from "../src/wasm";
 
@@ -68,20 +68,60 @@ describe("what verifiers said", () => {
     });
   });
 
+  const REGISTRY = "CBJ55DUDVFOQ6PKINOZNN6ZEIB4QXPZR4EGKJJ3CNH6Z36ZJURKSOAYM";
+  const A = "GAPRFGVUT37242EJO5NG5Z2IMRZYOC7RBF3GPPPY2CMF2OQDVHVWHJYB";
+  const B = "GCEU5PCXOHXIKVNP6E2ZQ7C6KR7FBK4HCGVE5UM5CGJNZL6QT7IOSCIP";
+  const stored = { registry: REGISTRY, threshold: 2, verifiers: [A, B, REGISTRY], notice: 60n };
+
   it("applies the guard's own rule: enough confirmations and no objection", () => {
-    const policy = toPolicy({ registry: "C", threshold: 2, verifiers: ["A", "B", "C"], notice: 60n });
+    const policy = toPolicy(stored)!;
     expect(isVerified(policy, { recipe: null, confirmations: 2, objections: 0, silent: 1 })).toBe(true);
     expect(isVerified(policy, { recipe: null, confirmations: 1, objections: 0, silent: 2 })).toBe(false);
     expect(isVerified(policy, { recipe: null, confirmations: 2, objections: 1, silent: 0 })).toBe(false);
   });
 
   it("reads a policy without a notice period as one that cannot be replaced", () => {
-    expect(toPolicy({ registry: "C", threshold: 1, verifiers: [] }).notice).toBeNull();
-    expect(toPolicy({ registry: "C", threshold: 1, verifiers: [], notice: null }).notice).toBeNull();
+    const { notice, ...fixed } = stored;
+    expect(notice).toBe(60n);
+    expect(toPolicy(fixed)?.notice).toBeNull();
+    expect(toPolicy({ ...stored, notice: null })?.notice).toBeNull();
+  });
+
+  it("does not take a policy the guard would never accept", () => {
+    expect(toPolicy(stored)).not.toBeNull();
+    for (const odd of [
+      { ...stored, threshold: 0 },
+      { ...stored, threshold: 4 },
+      { ...stored, threshold: "2" },
+      { ...stored, verifiers: [] },
+      { ...stored, verifiers: [A, A] },
+      { ...stored, verifiers: [A, "someone"] },
+      { ...stored, verifiers: Array.from({ length: 17 }, () => A) },
+      { ...stored, registry: A },
+      { ...stored, notice: "soon" },
+      1,
+      null,
+      "policy",
+    ]) {
+      expect(toPolicy(odd), JSON.stringify(odd, (_, v) => (typeof v === "bigint" ? `${v}` : v))).toBeNull();
+    }
   });
 });
 
 describe("small things", () => {
+  it("asks again when a request is lost, but not for ever", async () => {
+    let asked = 0;
+    const answersOn = (turn: number) => async () => {
+      if (++asked < turn) throw new Error("lost");
+      return "answer";
+    };
+    expect(await patiently(answersOn(3), [0, 0])).toBe("answer");
+    expect(asked).toBe(3);
+    asked = 0;
+    await expect(patiently(answersOn(9), [0, 0])).rejects.toThrow("lost");
+    expect(asked).toBe(3);
+  });
+
   it("finds the contract's error number, and only that", () => {
     expect(errorCode("HostError: Error(Contract, #5806)\n\nEvent log")).toBe(5806);
     expect(errorCode("HostError: Error(Auth, InvalidAction)")).toBeNull();
