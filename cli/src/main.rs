@@ -1,13 +1,18 @@
 //! `stellar countersign`: rebuild a contract from its source the way SEP-58
 //! describes, compare, and record the result in the Countersign registry.
 //!
-//! This file is the part that touches the outside world. It never handles a
-//! key: everything on the network goes through the `stellar` command, and
-//! every build runs in a container.
+//! The commands. What touches the outside world is in `chain` (everything on
+//! the network, through the `stellar` command, which holds the keys) and in
+//! `sandbox` (everything that runs code from a source archive).
 
+mod chain;
+mod sandbox;
+
+use chain::{invoke, parsed, stellar, Chain};
 use clap::{Args, Parser, Subcommand};
 use countersign::recipe::Recipe;
-use countersign::{image, meta, replay, source};
+use countersign::{meta, replay, source};
+use sandbox::{clean_up, products_json, Container, Product};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -38,23 +43,6 @@ enum Cmd {
     Status(StatusArgs),
 }
 
-/// Where the Stellar CLI should look, and who it should act as.
-#[derive(Args, Clone)]
-struct Chain {
-    /// Network, by the name the Stellar CLI knows it (for example `testnet`).
-    #[arg(long)]
-    network: Option<String>,
-    /// RPC server, instead of a named network.
-    #[arg(long)]
-    rpc_url: Option<String>,
-    /// Network passphrase, with --rpc-url.
-    #[arg(long)]
-    network_passphrase: Option<String>,
-    /// Identity (or, for reading, any funded address) the Stellar CLI acts as.
-    #[arg(long)]
-    source_account: Option<String>,
-}
-
 /// Which wasm.
 #[derive(Args)]
 #[group(required = true, multiple = false)]
@@ -68,20 +56,6 @@ struct Target {
     /// A deployed contract: the wasm it runs right now.
     #[arg(long, value_name = "CONTRACT_ID")]
     contract: Option<String>,
-}
-
-#[derive(Args)]
-struct Container {
-    /// Program that runs containers.
-    #[arg(long, env = "COUNTERSIGN_DOCKER", default_value = "docker")]
-    docker: String,
-    /// Also accept build images from this repository (repeatable).
-    /// Without it only docker.io/stellar/stellar-cli is accepted.
-    #[arg(long = "allow-image-source", value_name = "REPOSITORY")]
-    allow: Vec<String>,
-    /// Keep the directory the build ran in, and print where it is.
-    #[arg(long)]
-    keep: bool,
 }
 
 #[derive(Args)]
@@ -229,115 +203,6 @@ fn work_dir() -> Result<tempfile::TempDir, Failure> {
         .map_err(|e| format!("cannot create a working directory: {e}"))
 }
 
-// ------------------------------------------------------------- stellar cli
-
-impl Chain {
-    fn flags(&self, with_account: bool) -> Vec<String> {
-        let mut flags = Vec::new();
-        for (name, value) in [
-            ("--network", &self.network),
-            ("--rpc-url", &self.rpc_url),
-            ("--network-passphrase", &self.network_passphrase),
-        ] {
-            if let Some(value) = value {
-                flags.push(name.to_string());
-                flags.push(value.clone());
-            }
-        }
-        if with_account {
-            if let Some(account) = &self.source_account {
-                flags.push("--source-account".to_string());
-                flags.push(account.clone());
-            }
-        }
-        flags
-    }
-
-    /// The same network, read as `account`.
-    fn reading_as(&self, account: &str) -> Chain {
-        let mut chain = self.clone();
-        if chain.source_account.is_none() {
-            chain.source_account = Some(account.to_string());
-        }
-        chain
-    }
-}
-
-/// What a run of the `stellar` command gave back.
-struct Ran {
-    stdout: String,
-    stderr: String,
-}
-
-impl Ran {
-    /// The hash of the transaction the command sent, if it printed one.
-    fn transaction(&self) -> Option<String> {
-        for marker in ["/tx/", "Signing transaction: "] {
-            if let Some(at) = self.stderr.rfind(marker) {
-                let candidate: String = self.stderr[at + marker.len()..].chars().take(64).collect();
-                if is_hash(&candidate) {
-                    return Some(candidate);
-                }
-            }
-        }
-        None
-    }
-}
-
-fn stellar(arguments: &[String]) -> Result<Ran, Failure> {
-    let output = Command::new("stellar")
-        .args(arguments)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("cannot run the `stellar` command: {e}"))?;
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    if !output.status.success() {
-        let shown: Vec<&str> = arguments.iter().take(3).map(String::as_str).collect();
-        return Err(format!(
-            "`stellar {} ...` failed:\n{stderr}\n{stdout}",
-            shown.join(" ")
-        ));
-    }
-    Ok(Ran { stdout, stderr })
-}
-
-/// Call a contract function. With `send`, the call is signed and submitted.
-fn invoke(
-    chain: &Chain,
-    contract: &str,
-    send: bool,
-    function: &str,
-    arguments: &[(&str, String)],
-) -> Result<Ran, Failure> {
-    let mut all = vec![
-        "contract".to_string(),
-        "invoke".to_string(),
-        "--id".to_string(),
-        contract.to_string(),
-    ];
-    all.extend(chain.flags(true));
-    if send {
-        all.push("--send=yes".to_string());
-    }
-    all.push("--".to_string());
-    all.push(function.to_string());
-    for (name, value) in arguments {
-        all.push(format!("--{name}"));
-        all.push(value.clone());
-    }
-    stellar(&all).map_err(|failure| format!("calling `{function}` on {contract}: {failure}"))
-}
-
-fn parsed(ran: &Ran, what: &str) -> Result<serde_json::Value, Failure> {
-    serde_json::from_str(&ran.stdout).map_err(|e| {
-        format!(
-            "the Stellar CLI's answer to `{what}` is not JSON ({e}): {}",
-            ran.stdout
-        )
-    })
-}
-
 /// The bytes of the wasm the arguments point at.
 fn load(target: &Target, chain: &Chain) -> Result<Vec<u8>, Failure> {
     if let Some(path) = &target.wasm {
@@ -368,166 +233,6 @@ fn load(target: &Target, chain: &Chain) -> Result<Vec<u8>, Failure> {
         }
     }
     Ok(bytes)
-}
-
-// ---------------------------------------------------------------- building
-
-/// One wasm file a build wrote.
-struct Product {
-    /// Its path inside the source directory.
-    path: PathBuf,
-    /// Where it is on this machine.
-    file: PathBuf,
-    hash: [u8; 32],
-}
-
-/// The Rust toolchain the image uses by default, so that it can be pinned
-/// for the build (SEP-58, appendix A).
-fn toolchain(container: &Container, bldimg: &str) -> Option<String> {
-    let output = Command::new(&container.docker)
-        .args(["run", "--rm", "--entrypoint", "rustup", bldimg, "default"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::inherit())
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let name = text.split_whitespace().next()?;
-    let plain = name
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
-    plain.then(|| name.to_string())
-}
-
-/// Check the archive, unpack it into `work`, run the recipe's build in its
-/// image, and return the wasm files the build wrote.
-fn run_build(
-    container: &Container,
-    recipe: &Recipe,
-    recorded: &[(String, String)],
-    archive: &Path,
-    work: &Path,
-) -> Result<Vec<Product>, Failure> {
-    if !recipe.uses_default_command() {
-        return Err(format!(
-            "this recipe runs `{}`; this tool only replays `stellar contract build`",
-            recipe.bldarg().join(" ")
-        ));
-    }
-    let mut sources: Vec<String> = image::DEFAULT_SOURCES
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-    sources.extend(container.allow.iter().cloned());
-    if !image::allowed(recipe.bldimg(), &sources) {
-        return Err(format!(
-            "the build image {} is not from a repository you accept ({}); add --allow-image-source {} only if you trust it to build honestly",
-            recipe.bldimg(),
-            sources.join(", "),
-            image::repository(recipe.bldimg())
-        ));
-    }
-
-    source::check_hash(archive, recipe.source_sha256()).map_err(|e| e.to_string())?;
-    let top = source::unpack(archive, work).map_err(|e| e.to_string())?;
-    let before = source::wasm_files(&top).map_err(|e| e.to_string())?;
-    // `work` is a directory only this user can enter, so this opens the source
-    // to the container and to nobody else.
-    source::open_to_any_user(&top).map_err(|e| e.to_string())?;
-
-    say(&format!("building in {}", recipe.bldimg()));
-    let toolchain = toolchain(container, recipe.bldimg());
-
-    // A build that finds its output or bookkeeping directory already there
-    // reuses what is in it instead of compiling. So ask the image's cargo
-    // where this build writes, and refuse if that came with the archive.
-    let asked = Command::new(&container.docker)
-        .args(replay::metadata_arguments(
-            recipe,
-            &top,
-            toolchain.as_deref(),
-        ))
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("cannot run `{}`: {e}", container.docker))?;
-    if !asked.status.success() {
-        return Err(format!(
-            "cargo in the build image cannot read this source:\n{}",
-            String::from_utf8_lossy(&asked.stderr).trim()
-        ));
-    }
-    for directory in replay::cargo_directories(&String::from_utf8_lossy(&asked.stdout))? {
-        if fs::symlink_metadata(top.join(&directory)).is_ok() {
-            return Err(format!(
-                "the source archive already contains the directory the build writes to ({}), so a build from it would not be a build from source",
-                if directory.as_os_str().is_empty() { Path::new(".") } else { &directory }.display()
-            ));
-        }
-    }
-
-    let arguments = replay::docker_arguments(
-        recipe,
-        &top,
-        toolchain.as_deref(),
-        &replay::build_arguments(recipe, recorded),
-    );
-    say(&format!("$ {} {}", container.docker, arguments.join(" ")));
-    let status = Command::new(&container.docker)
-        .args(&arguments)
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(std::io::stderr()))
-        .stderr(Stdio::inherit())
-        .status()
-        .map_err(|e| format!("cannot run `{}`: {e}", container.docker))?;
-    if !status.success() {
-        return Err(format!(
-            "the build did not finish ({status}). That says nothing about the wasm, so there is no result to record."
-        ));
-    }
-
-    // Of the wasm files the build wrote, the results are the ones the
-    // Stellar CLI finished; cargo's own copies are not.
-    let after = source::wasm_files(&top).map_err(|e| e.to_string())?;
-    let mut products = Vec::new();
-    for (path, hash) in source::produced(&before, &after) {
-        let file = top.join(&path);
-        let bytes = fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-        if meta::entries(&bytes).is_ok_and(|entries| replay::written_by_the_cli(&entries)) {
-            products.push(Product { path, file, hash });
-        }
-    }
-    Ok(products)
-}
-
-/// Remove the working directory. A build that ran as another user leaves files
-/// this user cannot delete; those are removed from inside a container.
-fn clean_up(container: &Container, bldimg: &str, dir: tempfile::TempDir) {
-    if container.keep {
-        say(&format!("kept: {}", dir.keep().display()));
-        return;
-    }
-    let path = dir.path().to_path_buf();
-    if dir.close().is_ok() {
-        return;
-    }
-    let _ = Command::new(&container.docker)
-        .args(replay::removal_arguments(bldimg, &path))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-    if fs::remove_dir_all(&path).is_err() && path.exists() {
-        say(&format!("note: could not remove {}", path.display()));
-    }
-}
-
-fn products_json(products: &[Product]) -> serde_json::Value {
-    products
-        .iter()
-        .map(|p| json!({ "path": p.path.display().to_string(), "sha256": hex::encode(p.hash) }))
-        .collect()
 }
 
 // ---------------------------------------------------------------- commands
@@ -599,14 +304,15 @@ fn build(args: BuildArgs) -> Result<u8, Failure> {
     }
 
     let work = work_dir()?;
-    let outcome = run_build(
+    let outcome = sandbox::build(
         &args.container,
         &recipe,
         &recorded,
         &args.source,
         work.path(),
     )
-    .and_then(|products| {
+    .and_then(|built| {
+        let products: Vec<Product> = built.products;
         if products.is_empty() {
             return Err("the build finished but wrote no wasm file".to_string());
         }
@@ -833,7 +539,7 @@ fn verify(args: VerifyArgs) -> Result<u8, Failure> {
         };
         let unpacked = work.path().join("source");
         fs::create_dir(&unpacked).map_err(|e| e.to_string())?;
-        run_build(
+        sandbox::build(
             &args.container,
             &recipe,
             &replay::replayed_meta(&entries),
@@ -842,7 +548,7 @@ fn verify(args: VerifyArgs) -> Result<u8, Failure> {
         )
     })();
     clean_up(&args.container, recipe.bldimg(), work);
-    let products = built?;
+    let sandbox::Built { products, ran } = built?;
 
     let reproduced = products.iter().any(|p| hex::encode(p.hash) == wasm_hash);
     let got = if reproduced {
@@ -873,6 +579,7 @@ fn verify(args: VerifyArgs) -> Result<u8, Failure> {
         "recipe": recipe.to_json(),
         "outcome": if reproduced { "reproduced" } else { "mismatch" },
         "built": products_json(&products),
+        "ran_during_build": ran,
     });
     match &got {
         None => say("REPRODUCED: the rebuild is byte-for-byte the wasm being checked"),

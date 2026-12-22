@@ -32,29 +32,54 @@ pub fn build_arguments(recipe: &Recipe, meta: &[(String, String)]) -> Vec<String
     arguments
 }
 
-/// The arguments for `docker`: the source directory mounted at `/source`, the
-/// image's own Rust toolchain named so that a `rust-toolchain.toml` in the
-/// source cannot switch it, then the image and the build arguments.
-pub fn docker_arguments(
-    recipe: &Recipe,
-    source_dir: &Path,
+/// How long a container may live, in seconds. A build that takes longer is
+/// cut off, and a container nobody removed goes away by itself.
+const LIFETIME: &str = "7200";
+
+/// The arguments for `docker` that start the container everything else runs
+/// in: the source directory mounted at `/source`, no privileges, and nothing
+/// running yet.
+pub fn start_arguments(bldimg: &str, source_dir: &Path) -> Vec<String> {
+    [
+        "run",
+        "--detach",
+        "--rm",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--pids-limit=4096",
+        "--volume",
+        &format!("{}:{MOUNT}", source_dir.display()),
+        "--workdir",
+        MOUNT,
+        "--entrypoint",
+        "sleep",
+        bldimg,
+        LIFETIME,
+    ]
+    .map(str::to_string)
+    .to_vec()
+}
+
+/// The arguments for `docker` that run a command in that container. The
+/// image's own Rust toolchain is named, so that a `rust-toolchain.toml` in the
+/// source cannot switch it.
+pub fn exec_arguments(
+    container: &str,
     toolchain: Option<&str>,
-    build_arguments: &[String],
+    offline: bool,
+    command: &[String],
 ) -> Vec<String> {
-    let mut arguments = vec![
-        "run".to_string(),
-        "--rm".to_string(),
-        "--volume".to_string(),
-        format!("{}:{MOUNT}", source_dir.display()),
-        "--workdir".to_string(),
-        MOUNT.to_string(),
-    ];
+    let mut arguments = vec!["exec".to_string()];
     if let Some(toolchain) = toolchain {
         arguments.push("--env".to_string());
         arguments.push(format!("RUSTUP_TOOLCHAIN={toolchain}"));
     }
-    arguments.push(recipe.bldimg().to_string());
-    arguments.extend(build_arguments.iter().cloned());
+    if offline {
+        arguments.push("--env".to_string());
+        arguments.push("CARGO_NET_OFFLINE=true".to_string());
+    }
+    arguments.push(container.to_string());
+    arguments.extend(command.iter().cloned());
     arguments
 }
 
@@ -96,32 +121,114 @@ pub fn manifest_path(recipe: &Recipe) -> Option<&str> {
         .find_map(|option| option.strip_prefix("--manifest-path="))
 }
 
-/// The arguments for `docker` that ask the image's cargo where the recipe's
-/// build will write. Nothing from the source is compiled or run by this.
-pub fn metadata_arguments(
-    recipe: &Recipe,
-    source_dir: &Path,
-    toolchain: Option<&str>,
-) -> Vec<String> {
-    let mut arguments = vec![
-        "run".to_string(),
-        "--rm".to_string(),
-        "--volume".to_string(),
-        format!("{}:{MOUNT}", source_dir.display()),
-        "--workdir".to_string(),
-        MOUNT.to_string(),
-    ];
-    if let Some(toolchain) = toolchain {
-        arguments.push("--env".to_string());
-        arguments.push(format!("RUSTUP_TOOLCHAIN={toolchain}"));
-    }
-    arguments.extend(["--entrypoint", "cargo"].map(str::to_string));
-    arguments.push(recipe.bldimg().to_string());
-    arguments.extend(["metadata", "--format-version", "1", "--no-deps"].map(str::to_string));
+fn cargo(recipe: &Recipe, arguments: &[&str]) -> Vec<String> {
+    let mut command = vec!["cargo".to_string()];
+    command.extend(arguments.iter().map(|argument| argument.to_string()));
     if let Some(manifest) = manifest_path(recipe) {
-        arguments.push(format!("--manifest-path={manifest}"));
+        command.push(format!("--manifest-path={manifest}"));
     }
-    arguments
+    command
+}
+
+/// The command that asks the image's cargo where the recipe's build will
+/// write. Nothing from the source is compiled or run by this.
+pub fn metadata_command(recipe: &Recipe) -> Vec<String> {
+    cargo(recipe, &["metadata", "--format-version", "1", "--no-deps"])
+}
+
+/// The command that downloads what the source depends on, so that the build
+/// itself can do without a network. Compiles nothing.
+pub fn fetch_command(recipe: &Recipe) -> Vec<String> {
+    if recipe.bldopt().iter().any(|option| option == "--locked") {
+        cargo(recipe, &["fetch", "--locked"])
+    } else {
+        cargo(recipe, &["fetch"])
+    }
+}
+
+fn parse(metadata: &str) -> Result<serde_json::Value, String> {
+    serde_json::from_str(metadata).map_err(|e| format!("cargo's answer is not JSON: {e}"))
+}
+
+/// A path in the container, relative to the source directory. `None` when it
+/// is outside the source.
+fn inside_the_source(path: &str) -> Result<Option<PathBuf>, String> {
+    let Some(inside) = path.strip_prefix(MOUNT) else {
+        return Ok(None);
+    };
+    if !inside.is_empty() && !inside.starts_with('/') {
+        return Ok(None);
+    }
+    let mut relative = PathBuf::new();
+    for part in inside.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => return Err(format!("the build uses an odd directory: {path}")),
+            part => relative.push(part),
+        }
+    }
+    Ok(Some(relative))
+}
+
+fn target_directory(metadata: &serde_json::Value) -> Result<&str, String> {
+    metadata["target_directory"]
+        .as_str()
+        .ok_or_else(|| "cargo's answer does not say where it builds".to_string())
+}
+
+/// The directories the Stellar CLI leaves its finished wasm files in,
+/// relative to the source directory. A wasm file anywhere else was put there
+/// by something in the source, not by the build command.
+pub fn result_directories(recipe: &Recipe, metadata: &str) -> Result<Vec<PathBuf>, String> {
+    let option = |name: &str| {
+        recipe
+            .bldopt()
+            .iter()
+            .find_map(|option| option.strip_prefix(name))
+    };
+    if let Some(directory) = option("--out-dir=") {
+        let absolute = if directory.starts_with('/') {
+            directory.to_string()
+        } else {
+            format!("{MOUNT}/{directory}")
+        };
+        return Ok(inside_the_source(&absolute)?.into_iter().collect());
+    }
+    let answer = parse(metadata)?;
+    let Some(target) = inside_the_source(target_directory(&answer)?)? else {
+        return Ok(Vec::new());
+    };
+    let profile = option("--profile=").unwrap_or("release");
+    // Which of the two depends on the Rust version in the image.
+    Ok(["wasm32v1-none", "wasm32-unknown-unknown"]
+        .iter()
+        .map(|triple| target.join(triple).join(profile))
+        .collect())
+}
+
+/// Files in the source that run while it is being built: build scripts and
+/// procedural macros. They can put anything into the result, so whoever reads
+/// the source has to read them too. This lists the workspace's own, not those
+/// of its dependencies.
+pub fn code_run_by_the_build(metadata: &str) -> Result<Vec<String>, String> {
+    let answer = parse(metadata)?;
+    let mut files = Vec::new();
+    for package in answer["packages"].as_array().into_iter().flatten() {
+        for target in package["targets"].as_array().into_iter().flatten() {
+            let runs = target["kind"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|kind| kind == "custom-build" || kind == "proc-macro");
+            if let (true, Some(path)) = (runs, target["src_path"].as_str()) {
+                files.push(match inside_the_source(path)? {
+                    Some(inside) => inside.display().to_string(),
+                    None => path.to_string(),
+                });
+            }
+        }
+    }
+    Ok(files)
 }
 
 /// From cargo's answer: the directories the build writes its results and its
@@ -130,32 +237,17 @@ pub fn metadata_arguments(
 /// neither may come with the archive. Directories outside the source are left
 /// out: nothing in the archive can be there.
 pub fn cargo_directories(metadata: &str) -> Result<Vec<PathBuf>, String> {
-    let answer: serde_json::Value =
-        serde_json::from_str(metadata).map_err(|e| format!("cargo's answer is not JSON: {e}"))?;
-    let target = answer["target_directory"]
-        .as_str()
-        .ok_or("cargo's answer does not say where it builds")?;
+    let answer = parse(metadata)?;
+    let target = target_directory(&answer)?;
     // Older cargo keeps everything in the one directory.
     let build = answer["build_directory"].as_str().unwrap_or(target);
 
     let mut directories = Vec::new();
     for directory in [target, build] {
-        let Some(inside) = directory.strip_prefix(MOUNT) else {
-            continue;
-        };
-        if !inside.is_empty() && !inside.starts_with('/') {
-            continue;
-        }
-        let mut relative = PathBuf::new();
-        for part in inside.split('/') {
-            match part {
-                "" | "." => {}
-                ".." => return Err(format!("cargo reports an odd build directory: {directory}")),
-                part => relative.push(part),
+        if let Some(relative) = inside_the_source(directory)? {
+            if !directories.contains(&relative) {
+                directories.push(relative);
             }
-        }
-        if !directories.contains(&relative) {
-            directories.push(relative);
         }
     }
     Ok(directories)

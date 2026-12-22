@@ -368,30 +368,50 @@ fn only_the_default_command_is_one_this_tool_rebuilds() {
     assert!(!recipe(&["keys", "ls"], &[]).uses_default_command());
 }
 
+/// One container does the whole job: it is asked where the build will write,
+/// fetches the dependencies, loses its network, and builds.
 #[test]
-fn the_container_gets_the_source_at_slash_source_and_the_images_own_toolchain() {
-    let r = recipe(&[], &["--locked"]);
-    let build = strings(&["contract", "build", "--locked"]);
-
-    let arguments = replay::docker_arguments(
-        &r,
-        Path::new("/tmp/src/vault-1.0"),
-        Some("1.100.1-x86_64-unknown-linux-gnu"),
-        &build,
-    );
+fn the_container_gets_the_source_at_slash_source_and_no_privileges() {
+    let arguments = replay::start_arguments(IMAGE, Path::new("/tmp/src/vault-1.0"));
 
     assert_eq!(
         arguments,
         strings(&[
             "run",
+            "--detach",
             "--rm",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--pids-limit=4096",
             "--volume",
             "/tmp/src/vault-1.0:/source",
             "--workdir",
             "/source",
+            "--entrypoint",
+            "sleep",
+            IMAGE,
+            "7200",
+        ])
+    );
+}
+
+#[test]
+fn commands_run_with_the_images_own_toolchain_named() {
+    let build = strings(&["stellar", "contract", "build", "--locked"]);
+
+    assert_eq!(
+        replay::exec_arguments(
+            "c0ffee",
+            Some("1.100.1-x86_64-unknown-linux-gnu"),
+            false,
+            &build
+        ),
+        strings(&[
+            "exec",
             "--env",
             "RUSTUP_TOOLCHAIN=1.100.1-x86_64-unknown-linux-gnu",
-            IMAGE,
+            "c0ffee",
+            "stellar",
             "contract",
             "build",
             "--locked",
@@ -401,24 +421,45 @@ fn the_container_gets_the_source_at_slash_source_and_the_images_own_toolchain() 
 
 #[test]
 fn an_image_without_rustup_is_run_without_a_toolchain_override() {
-    let r = recipe(&[], &[]);
-    let build = strings(&["contract", "build"]);
-
-    let arguments = replay::docker_arguments(&r, Path::new("/s"), None, &build);
-
     assert_eq!(
-        arguments,
+        replay::exec_arguments("c0ffee", None, false, &strings(&["cargo", "fetch"])),
+        strings(&["exec", "c0ffee", "cargo", "fetch"])
+    );
+}
+
+/// Cargo is told there is no network, so that it uses what was fetched
+/// instead of failing to look for something newer.
+#[test]
+fn a_build_without_a_network_tells_cargo_so() {
+    assert_eq!(
+        replay::exec_arguments("c0ffee", None, true, &strings(&["stellar"])),
         strings(&[
-            "run",
-            "--rm",
-            "--volume",
-            "/s:/source",
-            "--workdir",
-            "/source",
-            IMAGE,
-            "contract",
-            "build"
+            "exec",
+            "--env",
+            "CARGO_NET_OFFLINE=true",
+            "c0ffee",
+            "stellar"
         ])
+    );
+}
+
+#[test]
+fn dependencies_are_fetched_for_the_recipes_manifest_and_lock_file() {
+    assert_eq!(
+        replay::fetch_command(&recipe(
+            &[],
+            &["--locked", "--manifest-path=contracts/foo/Cargo.toml"]
+        )),
+        strings(&[
+            "cargo",
+            "fetch",
+            "--locked",
+            "--manifest-path=contracts/foo/Cargo.toml"
+        ])
+    );
+    assert_eq!(
+        replay::fetch_command(&recipe(&[], &["--package=foo"])),
+        strings(&["cargo", "fetch"])
     );
 }
 
@@ -488,26 +529,10 @@ fn cargo_is_asked_where_it_builds_with_the_recipes_manifest() {
         &["--locked", "--manifest-path=contracts/foo/Cargo.toml"],
     );
 
-    let arguments = replay::metadata_arguments(
-        &r,
-        Path::new("/s"),
-        Some("1.100.1-x86_64-unknown-linux-gnu"),
-    );
-
     assert_eq!(
-        arguments,
+        replay::metadata_command(&r),
         strings(&[
-            "run",
-            "--rm",
-            "--volume",
-            "/s:/source",
-            "--workdir",
-            "/source",
-            "--env",
-            "RUSTUP_TOOLCHAIN=1.100.1-x86_64-unknown-linux-gnu",
-            "--entrypoint",
             "cargo",
-            IMAGE,
             "metadata",
             "--format-version",
             "1",
@@ -563,4 +588,72 @@ fn an_answer_from_cargo_that_cannot_be_read_is_an_error() {
     assert!(directories("not json").is_err());
     assert!(directories(r#"{"build_directory":"/source/target"}"#).is_err());
     assert!(directories(r#"{"target_directory":"/source/a/../../etc"}"#).is_err());
+}
+
+fn results(options: &[&str], json: &str) -> Vec<String> {
+    replay::result_directories(&recipe(&[], options), json)
+        .unwrap()
+        .iter()
+        .map(|dir| dir.to_string_lossy().into_owned())
+        .collect()
+}
+
+const METADATA: &str = r#"{"target_directory":"/source/target"}"#;
+
+/// A build script can write a wasm file anywhere. Only what is where the
+/// Stellar CLI puts its results is a result.
+#[test]
+fn results_are_looked_for_where_the_stellar_cli_puts_them() {
+    assert_eq!(
+        results(&["--locked"], METADATA),
+        strings(&[
+            "target/wasm32v1-none/release",
+            "target/wasm32-unknown-unknown/release"
+        ])
+    );
+    assert_eq!(
+        results(&["--profile=release-with-logs"], METADATA),
+        strings(&[
+            "target/wasm32v1-none/release-with-logs",
+            "target/wasm32-unknown-unknown/release-with-logs"
+        ])
+    );
+}
+
+#[test]
+fn an_output_directory_in_the_recipe_is_where_the_results_are() {
+    assert_eq!(results(&["--out-dir=dist"], METADATA), strings(&["dist"]));
+    assert_eq!(
+        results(&["--out-dir=./dist/wasm/"], METADATA),
+        strings(&["dist/wasm"])
+    );
+    assert_eq!(
+        results(&["--out-dir=/source/dist"], METADATA),
+        strings(&["dist"])
+    );
+}
+
+/// Nothing outside the mount can be read back, so there is no result there.
+#[test]
+fn results_outside_the_source_are_not_looked_for() {
+    assert!(results(&["--out-dir=/tmp/dist"], METADATA).is_empty());
+    assert!(results(&["--locked"], r#"{"target_directory":"/tmp/target"}"#).is_empty());
+    let climbing = recipe(&[], &["--out-dir=../dist"]);
+    assert!(replay::result_directories(&climbing, METADATA).is_err());
+}
+
+/// A person deciding whether to believe the source has to read these first:
+/// they run while it is being built and can write anything into the result.
+#[test]
+fn code_the_source_runs_while_it_is_built_is_listed() {
+    let metadata = r#"{"target_directory":"/source/target","packages":[
+        {"name":"vault","targets":[
+            {"kind":["cdylib","rlib"],"src_path":"/source/contracts/vault/src/lib.rs"},
+            {"kind":["custom-build"],"src_path":"/source/contracts/vault/build.rs"}]},
+        {"name":"macros","targets":[{"kind":["proc-macro"],"src_path":"/source/macros/src/lib.rs"}]}]}"#;
+    assert_eq!(
+        replay::code_run_by_the_build(metadata).unwrap(),
+        strings(&["contracts/vault/build.rs", "macros/src/lib.rs"])
+    );
+    assert!(replay::code_run_by_the_build(METADATA).unwrap().is_empty());
 }
