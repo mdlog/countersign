@@ -88,11 +88,12 @@ stellar countersign --version
 
 step "1. Pack the source; build the contracts from the archive in the pinned image, and an impostor"
 mkdir "$WORK/archives"
-git archive --format=tar.gz --prefix=countersign-src/ HEAD >"$WORK/source.tar.gz"
+COMMIT="$(git rev-parse --short=12 HEAD)"   # once: HEAD may move while this runs
+git archive --format=tar.gz --prefix=countersign-src/ "$COMMIT" >"$WORK/source.tar.gz"
 SOURCE_SHA="$(sha "$WORK/source.tar.gz")"
 SOURCE="$WORK/archives/$SOURCE_SHA.tar.gz"      # verifiers look archives up by hash
 mv "$WORK/source.tar.gz" "$SOURCE"
-echo "commit $(git rev-parse --short HEAD), source archive sha256: $SOURCE_SHA"
+echo "commit $COMMIT, source archive sha256: $SOURCE_SHA"
 build() { # build <out-dir> <options...>
   local out="$1"; shift
   stellar countersign build --source "$SOURCE" --image "$IMAGE" "$@" --out-dir "$out" >"$out.json" 2>"$out.log" \
@@ -221,7 +222,7 @@ cat >"$WORK/deployment.json" <<EOF
 {
   "network": "$STELLAR_NETWORK",
   "date": "$(date -u +%Y-%m-%d)",
-  "commit": "$(git rev-parse --short=12 HEAD)",
+  "commit": "$COMMIT",
   "source_sha256": "$SOURCE_SHA",
   "registry": "$REGISTRY",
   "registry_wasm": "$(sha "$REGISTRY_WASM")",
