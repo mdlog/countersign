@@ -50,6 +50,17 @@ pub struct Attested {
     pub outcome: Outcome,
 }
 
+/// Someone asked verifiers to follow a recipe for a wasm.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Requested {
+    #[topic]
+    pub wasm_hash: BytesN<32>,
+    #[topic]
+    pub author: Address,
+    pub recipe_id: BytesN<32>,
+}
+
 /// A verifier withdrew its statement about a wasm.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -283,6 +294,29 @@ impl Registry for RegistryContract {
             verifier,
             recipe_id,
             outcome,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    fn request(
+        env: Env,
+        author: Address,
+        wasm_hash: BytesN<32>,
+        recipe_id: BytesN<32>,
+    ) -> Result<(), Error> {
+        author.require_auth();
+        if !env
+            .storage()
+            .persistent()
+            .has(&DataKey::Recipe(recipe_id.clone()))
+        {
+            return Err(Error::UnknownRecipe);
+        }
+        Requested {
+            wasm_hash,
+            author,
+            recipe_id,
         }
         .publish(&env);
         Ok(())

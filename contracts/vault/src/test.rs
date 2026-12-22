@@ -1,7 +1,7 @@
 use countersign_guard::{GuardError, Policy};
 use countersign_interface::{Outcome, Recipe, RegistryClient};
 use countersign_registry::RegistryContract;
-use soroban_sdk::testutils::{Address as _, EnvTestConfig, MockAuth, MockAuthInvoke};
+use soroban_sdk::testutils::{Address as _, EnvTestConfig, Ledger as _, MockAuth, MockAuthInvoke};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
 use soroban_sdk::{vec, Address, BytesN, Env, IntoVal, String};
 
@@ -11,6 +11,9 @@ use crate::{DataKey, Error, Vault, VaultClient};
 // will do for "does the guard let it through"; `tests/upgrade.rs` covers the
 // vault's own second version.
 const OTHER_CODE: &[u8] = include_bytes!("../../../fixtures/probe_v2.wasm");
+
+/// How long the vault's depositors are told before its verifiers change.
+const NOTICE: u64 = 7 * 24 * 60 * 60;
 
 struct Scene {
     env: Env,
@@ -33,6 +36,7 @@ impl Scene {
             .register_stellar_asset_contract_v2(Address::generate(&env))
             .address();
         let policy = Policy {
+            notice: Some(NOTICE),
             registry: registry.clone(),
             threshold: 2,
             verifiers: vec![&env, verifiers[0].clone(), verifiers[1].clone()],
@@ -304,6 +308,80 @@ fn the_admin_authorizes_upgrades_with_the_exact_code_hash() {
     let auths = s.env.auths();
     assert_eq!(auths.len(), 1);
     assert_eq!(auths[0].0, s.admin);
+}
+
+// ------------------------------------------------- changing the verifiers
+
+impl Scene {
+    /// A policy that trusts one new verifier instead of the two old ones.
+    fn other_policy(&self) -> Policy {
+        Policy {
+            notice: Some(NOTICE),
+            registry: self.registry.clone(),
+            threshold: 1,
+            verifiers: vec![&self.env, Address::generate(&self.env)],
+        }
+    }
+}
+
+#[test]
+fn the_admin_can_replace_the_verifiers_after_the_notice_period() {
+    let s = Scene::new();
+    s.env.mock_all_auths();
+    let new = s.other_policy();
+
+    let effective_at = s.vault().announce_policy(&new);
+    assert_eq!(effective_at, s.env.ledger().timestamp() + NOTICE);
+    assert_eq!(s.vault().pending_policy().unwrap().policy, new);
+    assert_eq!(
+        s.vault().try_adopt_policy().unwrap_err().unwrap(),
+        GuardError::PolicyNotYetInEffect.into()
+    );
+
+    s.env.ledger().with_mut(|l| l.timestamp = effective_at);
+    s.vault().adopt_policy();
+
+    assert_eq!(s.vault().policy(), new);
+    assert_eq!(s.vault().pending_policy(), None);
+}
+
+/// What the notice is for: whoever does not like the new verifiers can leave
+/// while the old ones are still in force.
+#[test]
+fn a_depositor_can_leave_while_a_change_of_verifiers_is_pending() {
+    let s = Scene::new();
+    let alice = s.holder(100);
+    s.vault().deposit(&alice, &60);
+    s.vault().announce_policy(&s.other_policy());
+
+    assert_eq!(s.vault().withdraw(&alice, &60), 0);
+    assert_eq!(s.token().balance(&alice), 100);
+}
+
+#[test]
+fn the_admin_can_take_an_announcement_back() {
+    let s = Scene::new();
+    s.env.mock_all_auths();
+    s.vault().announce_policy(&s.other_policy());
+
+    s.vault().cancel_policy();
+
+    assert_eq!(s.vault().pending_policy(), None);
+}
+
+#[test]
+fn nobody_but_the_admin_can_announce_adopt_or_cancel() {
+    let s = Scene::new();
+    s.env.mock_all_auths();
+    let new = s.other_policy();
+    let effective_at = s.vault().announce_policy(&new);
+    s.env.ledger().with_mut(|l| l.timestamp = effective_at);
+    s.env.set_auths(&[]);
+
+    assert!(s.vault().try_announce_policy(&s.other_policy()).is_err());
+    assert!(s.vault().try_cancel_policy().is_err());
+    assert!(s.vault().try_adopt_policy().is_err());
+    assert_eq!(s.vault().pending_policy().unwrap().policy, new);
 }
 
 // ------------------------------------------------------------- lifetimes

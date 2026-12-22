@@ -4,11 +4,13 @@
 //! The vault holds one token for many depositors. Its admin can upgrade it,
 //! which on most contracts means the admin can replace the code with
 //! anything. Here the upgrade goes through `countersign_guard`, so the admin
-//! can only move the vault to code whose source is public and has been
-//! rebuilt, byte for byte, by the verifiers named when the vault was created.
+//! can only move the vault to code that the vault's verifiers have rebuilt from
+//! source, byte for byte. The admin can replace the verifiers, but has to
+//! announce it on the ledger first and wait out the notice period the vault was
+//! created with, while depositors can still leave.
 #![no_std]
 
-use countersign_guard::Policy;
+use countersign_guard::{PendingPolicy, Policy};
 use soroban_sdk::token::TokenClient;
 use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Address, BytesN, Env};
 
@@ -39,6 +41,10 @@ pub enum Error {
 #[contract]
 pub struct Vault;
 
+fn admin(env: &Env) -> Address {
+    env.storage().instance().get(&DataKey::Admin).unwrap()
+}
+
 fn token(env: &Env) -> TokenClient<'_> {
     let address: Address = env.storage().instance().get(&DataKey::Token).unwrap();
     TokenClient::new(env, &address)
@@ -58,9 +64,9 @@ fn store_balance(env: &Env, depositor: Address, balance: i128) {
 
 #[contractimpl]
 impl Vault {
-    /// `policy` is fixed here. The vault has no function that changes it, so
-    /// the only way to change who the vault trusts is to upgrade to code that
-    /// does, and that code has to pass the policy it wants to replace.
+    /// `policy` says who the vault trusts to rebuild its code. With a notice
+    /// period of `None` that is final; otherwise the admin can replace it, see
+    /// [`Vault::announce_policy`].
     pub fn __constructor(env: Env, admin: Address, token: Address, policy: Policy) {
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::Token, &token);
@@ -119,11 +125,35 @@ impl Vault {
         countersign_guard::policy(&env)
     }
 
+    /// Announce new verifiers, and return the ledger time from which the admin
+    /// can put them in force. Until then nothing changes and depositors can
+    /// withdraw.
+    pub fn announce_policy(env: Env, policy: Policy) -> u64 {
+        admin(&env).require_auth();
+        countersign_guard::announce_policy(&env, &policy)
+    }
+
+    /// The announced policy and when it can take effect, if there is one.
+    pub fn pending_policy(env: Env) -> Option<PendingPolicy> {
+        countersign_guard::pending_policy(&env)
+    }
+
+    /// Put the announced policy in force, once its notice has passed.
+    pub fn adopt_policy(env: Env) {
+        admin(&env).require_auth();
+        countersign_guard::adopt_policy(&env);
+    }
+
+    /// Take the announced policy back.
+    pub fn cancel_policy(env: Env) {
+        admin(&env).require_auth();
+        countersign_guard::cancel_policy(&env);
+    }
+
     /// Replace the vault's code. Only the admin may ask, and the guard only
     /// lets through code the policy's verifiers have reproduced.
     pub fn upgrade(env: Env, new_wasm_hash: BytesN<32>) {
-        let admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
-        admin.require_auth();
+        admin(&env).require_auth();
         countersign_guard::upgrade(&env, &new_wasm_hash);
     }
 }

@@ -6,8 +6,16 @@
 //! a wasm, or the wasm another contract is running right now, was reproduced
 //! from source by that many of those verifiers with none of them objecting.
 //!
-//! "Verified" here means that the source of the code is public and builds to
-//! exactly these bytes. It does not mean the code is safe.
+//! "Verified" here means that the named verifiers had the source of the code
+//! and that it builds to exactly these bytes. It does not mean the code is
+//! safe, and it does not mean the source is public: a recipe may leave out
+//! where the source can be downloaded.
+//!
+//! Verifiers can disappear, and one that turns hostile can object to
+//! everything. So a policy may be replaced, but only in the open: the new one
+//! is announced on the ledger and takes effect after the notice period the old
+//! one sets. Until then the old policy is in force, and whoever dislikes the
+//! new verifiers can leave. No amount of waiting lets unverified code through.
 //!
 //! Every function here panics with a [`GuardError`] when its requirement is
 //! not met, so the calling transaction fails and nothing it did is kept.
@@ -15,7 +23,7 @@
 
 use countersign_interface::{Error as RegistryError, RegistryClient, Tally, MAX_VERIFIERS};
 use soroban_sdk::{
-    contracterror, contracttype, panic_with_error, symbol_short, Address, BytesN,
+    contracterror, contractevent, contracttype, panic_with_error, symbol_short, Address, BytesN,
     ContractExecutable, Env, Symbol, Vec,
 };
 
@@ -29,6 +37,9 @@ mod test;
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Policy {
+    /// How many seconds pass between announcing another policy and it taking
+    /// effect. `None`: this policy can never be replaced by an announcement.
+    pub notice: Option<u64>,
     /// The Countersign registry to ask.
     pub registry: Address,
     /// How many of `verifiers` must have reproduced the wasm from one recipe.
@@ -36,6 +47,35 @@ pub struct Policy {
     /// The verifiers whose statements count.
     pub verifiers: Vec<Address>,
 }
+
+/// A policy that has been announced and is not in force yet.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PendingPolicy {
+    /// Ledger time, in seconds, from which the policy can be adopted.
+    pub effective_at: u64,
+    pub policy: Policy,
+}
+
+/// Another policy was announced. It can be adopted from `effective_at` on.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PolicyAnnounced {
+    pub effective_at: u64,
+    pub policy: Policy,
+}
+
+/// An announced policy took effect.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PolicyAdopted {
+    pub policy: Policy,
+}
+
+/// An announced policy was taken back before it took effect.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PolicyCancelled {}
 
 /// Failures raised by the guard. The codes start at 5800 so they do not
 /// collide with the error codes of the contract that uses the guard.
@@ -59,13 +99,22 @@ pub enum GuardError {
     Opposed = 5807,
     /// The address is not a contract running wasm.
     NotAWasmContract = 5808,
+    /// A notice period of zero seconds is no notice.
+    PolicyNoticeIsZero = 5809,
+    /// The policy in force sets no notice period, so it cannot be replaced.
+    PolicyIsFixed = 5810,
+    /// No policy has been announced.
+    NoPendingPolicy = 5811,
+    /// The announced policy's notice period has not passed.
+    PolicyNotYetInEffect = 5812,
 }
 
 const POLICY: Symbol = symbol_short!("cs_policy");
+const PENDING: Symbol = symbol_short!("cs_next");
 
-/// Store the policy. Panics if the policy could never be satisfied, or would
-/// be satisfied by anything.
-pub fn set_policy(env: &Env, policy: &Policy) {
+/// Panic if the policy could never be satisfied, or would be satisfied by
+/// anything.
+fn check(env: &Env, policy: &Policy) {
     let named = policy.verifiers.len();
     if named == 0 {
         panic_with_error!(env, GuardError::PolicyNeedsVerifiers);
@@ -86,7 +135,76 @@ pub fn set_policy(env: &Env, policy: &Policy) {
     if policy.threshold == 0 || policy.threshold > named {
         panic_with_error!(env, GuardError::PolicyThresholdOutOfRange);
     }
+    if policy.notice == Some(0) {
+        panic_with_error!(env, GuardError::PolicyNoticeIsZero);
+    }
+}
+
+/// Store the policy, effective at once, and drop any announced one. Panics if
+/// the policy could never be satisfied, or would be satisfied by anything.
+///
+/// Call this from the constructor and nowhere else: a contract that lets
+/// someone call it later lets them choose new verifiers without notice. To
+/// change a policy later, use [`announce_policy`] and [`adopt_policy`].
+pub fn set_policy(env: &Env, policy: &Policy) {
+    check(env, policy);
     env.storage().instance().set(&POLICY, policy);
+    env.storage().instance().remove(&PENDING);
+}
+
+/// Announce the policy that is to replace the one in force, and return the
+/// ledger time from which it can be adopted. Announcing again replaces the
+/// earlier announcement and starts the notice period over.
+///
+/// None of the policy functions check who is asking. Do that first.
+pub fn announce_policy(env: &Env, next: &Policy) -> u64 {
+    let Some(notice) = policy(env).notice else {
+        panic_with_error!(env, GuardError::PolicyIsFixed);
+    };
+    check(env, next);
+    let effective_at = env.ledger().timestamp().saturating_add(notice);
+    env.storage().instance().set(
+        &PENDING,
+        &PendingPolicy {
+            effective_at,
+            policy: next.clone(),
+        },
+    );
+    PolicyAnnounced {
+        effective_at,
+        policy: next.clone(),
+    }
+    .publish(env);
+    effective_at
+}
+
+/// The announced policy, if there is one.
+pub fn pending_policy(env: &Env) -> Option<PendingPolicy> {
+    env.storage().instance().get(&PENDING)
+}
+
+/// Put the announced policy in force. Panics until its notice has passed.
+pub fn adopt_policy(env: &Env) {
+    let Some(pending) = pending_policy(env) else {
+        panic_with_error!(env, GuardError::NoPendingPolicy);
+    };
+    if env.ledger().timestamp() < pending.effective_at {
+        panic_with_error!(env, GuardError::PolicyNotYetInEffect);
+    }
+    set_policy(env, &pending.policy);
+    PolicyAdopted {
+        policy: pending.policy,
+    }
+    .publish(env);
+}
+
+/// Take the announced policy back. The one in force stays.
+pub fn cancel_policy(env: &Env) {
+    if pending_policy(env).is_none() {
+        panic_with_error!(env, GuardError::NoPendingPolicy);
+    }
+    env.storage().instance().remove(&PENDING);
+    PolicyCancelled {}.publish(env);
 }
 
 /// The stored policy.

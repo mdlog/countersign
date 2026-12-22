@@ -5,7 +5,7 @@ use soroban_sdk::testutils::{Address as _, EnvTestConfig, Ledger as _};
 use soroban_sdk::{contract, contractimpl, vec, Address, BytesN, Env, Error, String, Vec};
 use std::vec::Vec as StdVec;
 
-use crate::{GuardError, Policy};
+use crate::{GuardError, PendingPolicy, Policy};
 
 // Real wasm, because replacing a contract's code and reading which code a
 // contract runs both go through the ledger. See the registry's fixtures.
@@ -24,6 +24,22 @@ impl Host {
 
     pub fn policy(env: Env) -> Policy {
         crate::policy(&env)
+    }
+
+    pub fn announce_policy(env: Env, policy: Policy) -> u64 {
+        crate::announce_policy(&env, &policy)
+    }
+
+    pub fn pending_policy(env: Env) -> Option<PendingPolicy> {
+        crate::pending_policy(&env)
+    }
+
+    pub fn adopt_policy(env: Env) {
+        crate::adopt_policy(&env);
+    }
+
+    pub fn cancel_policy(env: Env) {
+        crate::cancel_policy(&env);
     }
 
     pub fn check_wasm(env: Env, wasm_hash: BytesN<32>) {
@@ -98,11 +114,24 @@ impl Scene {
 
     /// Store a policy that trusts the given verifiers.
     fn trust(&self, indexes: &[usize], threshold: u32) {
-        self.host().set_policy(&Policy {
+        self.host()
+            .set_policy(&self.policy(indexes, threshold, None));
+    }
+
+    fn policy(&self, indexes: &[usize], threshold: u32, notice: Option<u64>) -> Policy {
+        Policy {
+            notice,
             registry: self.registry.clone(),
             threshold,
             verifiers: self.named(indexes),
-        });
+        }
+    }
+
+    /// Let `seconds` pass on the ledger's clock.
+    fn wait(&self, seconds: u64) {
+        self.env
+            .ledger()
+            .with_mut(|ledger| ledger.timestamp += seconds);
     }
 
     fn reproduced(&self, verifier: usize, wasm: &BytesN<32>, recipe: usize) {
@@ -152,6 +181,10 @@ fn refused<T: core::fmt::Debug, E: core::fmt::Debug>(
         GuardError::NotVerified,
         GuardError::Opposed,
         GuardError::NotAWasmContract,
+        GuardError::PolicyNoticeIsZero,
+        GuardError::PolicyIsFixed,
+        GuardError::NoPendingPolicy,
+        GuardError::PolicyNotYetInEffect,
     ] {
         if error == Error::from(candidate) {
             return candidate;
@@ -166,6 +199,7 @@ fn refused<T: core::fmt::Debug, E: core::fmt::Debug>(
 fn a_stored_policy_can_be_read_back() {
     let s = Scene::new(3, 0);
     let policy = Policy {
+        notice: None,
         registry: s.registry.clone(),
         threshold: 2,
         verifiers: s.named(&[0, 1, 2]),
@@ -186,6 +220,7 @@ fn there_is_no_policy_until_one_is_stored() {
 fn a_policy_must_name_a_verifier() {
     let s = Scene::new(1, 0);
     let policy = Policy {
+        notice: None,
         registry: s.registry.clone(),
         threshold: 1,
         verifiers: s.named(&[]),
@@ -203,6 +238,7 @@ fn a_policy_may_name_as_many_verifiers_as_a_tally_takes_and_no_more() {
     s.trust(&everyone[..MAX_VERIFIERS as usize], 1);
 
     let policy = Policy {
+        notice: None,
         registry: s.registry.clone(),
         threshold: 1,
         verifiers: s.named(&everyone),
@@ -217,6 +253,7 @@ fn a_policy_may_name_as_many_verifiers_as_a_tally_takes_and_no_more() {
 fn a_policy_may_not_name_a_verifier_twice() {
     let s = Scene::new(2, 0);
     let policy = Policy {
+        notice: None,
         registry: s.registry.clone(),
         threshold: 1,
         verifiers: s.named(&[0, 1, 0]),
@@ -231,6 +268,7 @@ fn a_policy_may_not_name_a_verifier_twice() {
 fn a_threshold_of_zero_would_let_anything_through_and_is_refused() {
     let s = Scene::new(2, 0);
     let policy = Policy {
+        notice: None,
         registry: s.registry.clone(),
         threshold: 0,
         verifiers: s.named(&[0, 1]),
@@ -245,6 +283,7 @@ fn a_threshold_of_zero_would_let_anything_through_and_is_refused() {
 fn a_threshold_above_the_number_of_verifiers_could_never_be_met_and_is_refused() {
     let s = Scene::new(2, 0);
     let policy = Policy {
+        notice: None,
         registry: s.registry.clone(),
         threshold: 3,
         verifiers: s.named(&[0, 1]),
@@ -262,6 +301,7 @@ fn a_refused_policy_does_not_replace_the_stored_one() {
     let stored = s.host().policy();
 
     let bad = Policy {
+        notice: None,
         registry: s.registry.clone(),
         threshold: 0,
         verifiers: s.named(&[0]),
@@ -269,6 +309,189 @@ fn a_refused_policy_does_not_replace_the_stored_one() {
     let _ = s.host().try_set_policy(&bad);
 
     assert_eq!(s.host().policy(), stored);
+}
+
+// --------------------------------------------------- changing the policy
+
+const DAY: u64 = 24 * 60 * 60;
+
+#[test]
+fn a_policy_without_a_notice_period_can_never_be_changed() {
+    let s = Scene::new(2, 0);
+    s.trust(&[0], 1);
+
+    let other = s.policy(&[1], 1, None);
+
+    assert_eq!(
+        refused(s.host().try_announce_policy(&other)),
+        GuardError::PolicyIsFixed
+    );
+    assert_eq!(s.host().pending_policy(), None);
+}
+
+#[test]
+fn a_notice_period_of_zero_would_be_no_notice_and_is_refused() {
+    let s = Scene::new(1, 0);
+    let policy = s.policy(&[0], 1, Some(0));
+    assert_eq!(
+        refused(s.host().try_set_policy(&policy)),
+        GuardError::PolicyNoticeIsZero
+    );
+}
+
+#[test]
+fn an_announced_policy_is_public_but_changes_nothing_yet() {
+    let s = Scene::new(2, 1);
+    s.wait(1_000);
+    let old = s.policy(&[0], 1, Some(3 * DAY));
+    let new = s.policy(&[1], 1, Some(3 * DAY));
+    s.host().set_policy(&old);
+    s.reproduced(1, &s.wasm(1), 0);
+
+    let effective_at = s.host().announce_policy(&new);
+
+    assert_eq!(effective_at, 1_000 + 3 * DAY);
+    assert_eq!(s.host().policy(), old);
+    assert_eq!(
+        s.host().pending_policy(),
+        Some(PendingPolicy {
+            effective_at,
+            policy: new
+        })
+    );
+    // The new policy would accept this wasm; the one in force does not.
+    assert_eq!(
+        refused(s.host().try_check_wasm(&s.wasm(1))),
+        GuardError::NotVerified
+    );
+}
+
+#[test]
+fn an_announced_policy_cannot_be_adopted_a_second_early() {
+    let s = Scene::new(2, 0);
+    let old = s.policy(&[0], 1, Some(3 * DAY));
+    s.host().set_policy(&old);
+    s.host().announce_policy(&s.policy(&[1], 1, Some(3 * DAY)));
+
+    s.wait(3 * DAY - 1);
+
+    assert_eq!(
+        refused(s.host().try_adopt_policy()),
+        GuardError::PolicyNotYetInEffect
+    );
+    assert_eq!(s.host().policy(), old);
+}
+
+#[test]
+fn an_announced_policy_takes_over_once_its_notice_has_passed() {
+    let s = Scene::new(2, 1);
+    s.host().set_policy(&s.policy(&[0], 1, Some(3 * DAY)));
+    let new = s.policy(&[1], 1, Some(DAY));
+    s.host().announce_policy(&new);
+    s.reproduced(1, &s.wasm(1), 0);
+    s.wait(3 * DAY);
+
+    s.host().adopt_policy();
+
+    assert_eq!(s.host().policy(), new);
+    assert_eq!(s.host().pending_policy(), None);
+    s.host().check_wasm(&s.wasm(1));
+}
+
+#[test]
+fn waiting_out_the_notice_does_not_let_unverified_code_through() {
+    let s = Scene::new(2, 1);
+    s.host().set_policy(&s.policy(&[0], 1, Some(DAY)));
+    s.host().announce_policy(&s.policy(&[1], 1, Some(DAY)));
+    s.wait(DAY);
+    s.host().adopt_policy();
+    let v2 = s.env.deployer().upload_contract_wasm(PROBE_V2);
+
+    assert_eq!(refused(s.host().try_upgrade(&v2)), GuardError::NotVerified);
+}
+
+#[test]
+fn announcing_again_starts_the_notice_over() {
+    let s = Scene::new(3, 0);
+    s.host().set_policy(&s.policy(&[0], 1, Some(DAY)));
+    s.host().announce_policy(&s.policy(&[1], 1, Some(DAY)));
+    s.wait(DAY - 1);
+
+    s.host().announce_policy(&s.policy(&[2], 1, Some(DAY)));
+    s.wait(1);
+
+    assert_eq!(
+        refused(s.host().try_adopt_policy()),
+        GuardError::PolicyNotYetInEffect
+    );
+}
+
+#[test]
+fn a_cancelled_announcement_cannot_be_adopted() {
+    let s = Scene::new(2, 0);
+    let old = s.policy(&[0], 1, Some(DAY));
+    s.host().set_policy(&old);
+    s.host().announce_policy(&s.policy(&[1], 1, Some(DAY)));
+
+    s.host().cancel_policy();
+    s.wait(DAY);
+
+    assert_eq!(
+        refused(s.host().try_adopt_policy()),
+        GuardError::NoPendingPolicy
+    );
+    assert_eq!(s.host().policy(), old);
+}
+
+#[test]
+fn there_is_nothing_to_adopt_or_cancel_before_an_announcement() {
+    let s = Scene::new(1, 0);
+    s.host().set_policy(&s.policy(&[0], 1, Some(DAY)));
+    assert_eq!(
+        refused(s.host().try_adopt_policy()),
+        GuardError::NoPendingPolicy
+    );
+    assert_eq!(
+        refused(s.host().try_cancel_policy()),
+        GuardError::NoPendingPolicy
+    );
+}
+
+#[test]
+fn a_policy_that_could_never_work_cannot_be_announced() {
+    let s = Scene::new(2, 0);
+    s.host().set_policy(&s.policy(&[0], 1, Some(DAY)));
+    assert_eq!(
+        refused(
+            s.host()
+                .try_announce_policy(&s.policy(&[0, 1], 3, Some(DAY)))
+        ),
+        GuardError::PolicyThresholdOutOfRange
+    );
+}
+
+/// Storing a policy outright settles the matter. An older announcement must
+/// not be able to replace it later.
+#[test]
+fn storing_a_policy_drops_an_older_announcement() {
+    let s = Scene::new(3, 0);
+    s.host().set_policy(&s.policy(&[0], 1, Some(DAY)));
+    s.host().announce_policy(&s.policy(&[1], 1, Some(DAY)));
+    s.host().set_policy(&s.policy(&[2], 1, Some(DAY)));
+    s.wait(DAY);
+
+    assert_eq!(
+        refused(s.host().try_adopt_policy()),
+        GuardError::NoPendingPolicy
+    );
+}
+
+#[test]
+fn the_longest_notice_period_does_not_overflow() {
+    let s = Scene::new(2, 0);
+    s.wait(1_000);
+    s.host().set_policy(&s.policy(&[0], 1, Some(u64::MAX)));
+    assert_eq!(s.host().announce_policy(&s.policy(&[1], 1, None)), u64::MAX);
 }
 
 // ------------------------------------------------------- a wasm by its hash

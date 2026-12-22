@@ -159,6 +159,17 @@ pub trait Registry {
         outcome: Outcome,
     ) -> Result<(), Error>;
 
+    /// Ask verifiers to follow a recipe for `wasm_hash`. This stores nothing
+    /// and says nothing about the wasm; it publishes an event that verifiers
+    /// can listen for. The author signs, so a verifier can choose whose
+    /// requests to spend a build on.
+    fn request(
+        env: Env,
+        author: Address,
+        wasm_hash: BytesN<32>,
+        recipe_id: BytesN<32>,
+    ) -> Result<(), Error>;
+
     /// Withdraw `verifier`'s statement about `wasm_hash`.
     fn retract(env: Env, verifier: Address, wasm_hash: BytesN<32>) -> Result<(), Error>;
 

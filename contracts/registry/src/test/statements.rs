@@ -4,7 +4,7 @@ use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _, MockAuth, M
 use soroban_sdk::{Address, Event as _, IntoVal};
 
 use super::{hash, recipe, Fixture};
-use crate::{Attested, DataKey, Proposed, Retracted};
+use crate::{Attested, DataKey, Proposed, Requested, Retracted};
 
 #[test]
 fn a_statement_can_be_read_back() {
@@ -474,4 +474,56 @@ fn writing_does_not_extend_the_registrys_own_lifetime() {
     assert_eq!(own_ttl(), before);
     f.client().retract(&verifier, &wasm);
     assert_eq!(own_ttl(), before);
+}
+
+// --------------------------------------------------------------- requests
+
+#[test]
+fn a_request_is_announced_and_stores_nothing() {
+    let f = Fixture::new();
+    f.env.mock_all_auths();
+    let author = Address::generate(&f.env);
+    let wasm = hash(&f.env, 0xaa);
+    let recipe_id = f.client().propose(&recipe(&f.env, 1));
+
+    f.client().request(&author, &wasm, &recipe_id);
+
+    assert_eq!(
+        f.env.events().all(),
+        std::vec![Requested {
+            wasm_hash: wasm.clone(),
+            author: author.clone(),
+            recipe_id
+        }
+        .to_xdr(&f.env, &f.id)]
+    );
+    // Asking for a check is not a statement about the wasm.
+    assert_eq!(f.client().statement(&author, &wasm), None);
+}
+
+#[test]
+fn a_request_is_signed_by_its_author() {
+    let f = Fixture::new();
+    let author = Address::generate(&f.env);
+    let recipe_id = f.client().propose(&recipe(&f.env, 1));
+
+    assert!(f
+        .client()
+        .try_request(&author, &hash(&f.env, 0xaa), &recipe_id)
+        .is_err());
+}
+
+#[test]
+fn a_request_must_point_at_a_proposed_recipe() {
+    let f = Fixture::new();
+    f.env.mock_all_auths();
+    let author = Address::generate(&f.env);
+
+    let error = f
+        .client()
+        .try_request(&author, &hash(&f.env, 0xaa), &hash(&f.env, 0x77))
+        .unwrap_err()
+        .unwrap();
+
+    assert_eq!(error, Error::UnknownRecipe);
 }
