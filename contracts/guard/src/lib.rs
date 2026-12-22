@@ -156,6 +156,10 @@ pub fn set_policy(env: &Env, policy: &Policy) {
 /// ledger time from which it can be adopted. Announcing again replaces the
 /// earlier announcement and starts the notice period over.
 ///
+/// An announcement does not run out. Once its notice has passed, it can be
+/// adopted at any moment until it is cancelled, so whoever relies on the
+/// contract should treat it as if it were in force from then on.
+///
 /// None of the policy functions check who is asking. Do that first.
 pub fn announce_policy(env: &Env, next: &Policy) -> u64 {
     let Some(notice) = policy(env).notice else {
