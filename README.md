@@ -2,7 +2,9 @@
 
 **A Stellar contract that refuses to run new code until people it trusts have rebuilt that code from source.**
 
-![The page showing the example vault: three verifiers have signed for its code](docs/page.png)
+**[Try it in the browser](https://mdlog.github.io/countersign/)**: press "Install the altered code" and watch the vault refuse.
+
+[![The page showing the example vault: three verifiers have signed for its code](docs/page.png)](https://mdlog.github.io/countersign/)
 
 Whoever controls an upgradeable contract can swap its code for anything. The people whose money is in it see a new hash and nothing else. Countersign lets the contract itself ask first: verifiers rebuild the new code from its source and record on the ledger whether they got the same bytes, and the contract will not upgrade unless enough of the verifiers it named did, and none got something else.
 
@@ -14,7 +16,7 @@ Against the contracts already on testnet, with nothing sent and no account neede
 
 ```sh
 ./scripts/quick-check.sh          # needs only the Stellar CLI
-cd web && npm ci && npm start     # the page above, at http://localhost:4173
+cd web && npm ci && npm start     # the same page from your own copy, at http://localhost:4173
 ```
 
 The page asks the testnet to run the vault's real `upgrade` as its admin, with altered code, and shows the vault refusing. It also reads any other contract on testnet or mainnet.

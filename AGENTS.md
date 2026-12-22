@@ -8,7 +8,7 @@
 
 The whole flow on Stellar testnet with throwaway accounts: build in the pinned image, deploy, two verifiers rebuild and record, an impostor upgrade is refused, the honest upgrade is accepted, the vault's verifiers change after a notice period, and both contracts are paid for until about 180 days out. Needs `cargo`, `stellar` (CLI 30.0.1), `docker`, `git`, `curl` on Linux x86-64. About nine minutes. No environment variables are required; `STELLAR_NETWORK` defaults to `testnet`. The script prints the contract ids and transaction hashes it produced.
 
-In half a minute, against what is already deployed, with only the Stellar CLI: `./scripts/quick-check.sh`. The page: `cd web && npm ci && npm start`, then http://localhost:4173.
+In half a minute, against what is already deployed, with only the Stellar CLI: `./scripts/quick-check.sh`. The page: https://mdlog.github.io/countersign/, or `cd web && npm ci && npm start`, then http://localhost:4173.
 
 ## Before committing
 
