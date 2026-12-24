@@ -4,6 +4,8 @@
 
 **[Try it in the browser](https://mdlog.github.io/countersign/)**: press "Install the altered code" and watch the vault refuse.
 
+**[Watch the demo](https://youtu.be/UfjTcJeWHHE)** (2 minutes, synthetic voice): the refusal, how it works, and what is missing.
+
 [![The page showing the example vault: three verifiers have signed for its code](docs/page.png)](https://mdlog.github.io/countersign/)
 
 Whoever controls an upgradeable contract can swap its code for anything. The people whose money is in it see a new hash and nothing else. Countersign lets the contract itself ask first: verifiers rebuild the new code from its source and record on the ledger whether they got the same bytes, and the contract will not upgrade unless enough of the verifiers it named did, and none got something else.
